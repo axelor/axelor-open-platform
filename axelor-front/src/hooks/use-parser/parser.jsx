@@ -120,6 +120,7 @@ function ScopeTransformer({ types: t, template }) {
       file,
       "trapElement",
       `function %%name%%(element) {
+        if (element == null || typeof element !== 'object') return element;
         const allowed = [
           'dir', 'class', 'style', 'draggable', 'value', 'checked', 'selected', 'multiple', 'cols', 'placeholder',
           'clientTop', 'clientLeft', 'clientWidth', 'clientHeight',
@@ -148,6 +149,7 @@ function ScopeTransformer({ types: t, template }) {
         const elements = ['target', 'currentTarget'];
         const blocked = ['nativeEvent'];
         return function (event) {
+          if (event == null || typeof event !== 'object') return handler(event);
           const e = new Proxy(event, {
             has(target, name) {
               return !blocked.includes(name) && Reflect.has(target, name);
