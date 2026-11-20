@@ -1,0 +1,10 @@
+---
+title: Fix browser back/forward changing the record behind an open popup
+type: fix
+description: |
+  Going back or forward in the browser while a popup was open could load another record behind
+  it, and the popup then wrote into that record (e.g. a one-to-many line added to another record,
+  even a read-only one).
+
+  Browser back/forward now does nothing while a popup or dialog is open. A URL typed in the
+  address bar is blocked too, in browsers supporting the Navigation API.

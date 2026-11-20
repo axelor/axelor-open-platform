@@ -9,6 +9,7 @@ import { lazy, type JSX } from "react";
 import { useSession } from "@/hooks/use-session";
 
 import { ErrorPage } from "./error";
+import { trackHistoryIndex } from "./history-index";
 import { View } from "./view";
 
 const Root = lazy(() => import("./root").then((m) => ({ default: m.Root })));
@@ -82,6 +83,9 @@ const router = createHashRouter([
     ],
   },
 ]);
+
+trackHistoryIndex();
+router.subscribe(trackHistoryIndex);
 
 export function Routes() {
   return <RouterProvider router={router} />;

@@ -208,8 +208,9 @@ function removeErrorParam() {
   if (queryParams.has(ERROR_PARAM)) {
     queryParams.delete(ERROR_PARAM);
 
+    // keep the state: it holds the router's index of this history entry
     window.history.replaceState(
-      {},
+      window.history.state,
       document.title,
       `?${queryParams}${window.location.hash}`,
     );

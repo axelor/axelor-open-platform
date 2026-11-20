@@ -14,6 +14,8 @@ import { TabAtom, useTabs } from "@/hooks/use-tabs";
 import { session } from "@/services/client/session";
 import { TaskQueue } from "@/view-containers/action/queue";
 
+import { useHistoryGuard } from "./use-history-guard";
+
 const getURL = (
   action: string | null = null,
   mode: string | null = null,
@@ -142,6 +144,8 @@ export function View() {
       selfRedirectIdRef.current = null;
     }
   }, [homeAction, locationState, params, redirect, tabParams, tabs]);
+
+  useHistoryGuard();
 
   return null;
 }
