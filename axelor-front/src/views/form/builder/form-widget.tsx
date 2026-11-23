@@ -23,7 +23,7 @@ import { createValueAtom, createWidgetAtom } from "./atoms";
 import { FieldEditor } from "./form-editors";
 import { FieldViewer } from "./form-viewers";
 import { useWidget } from "./hooks";
-import { useFormScope } from "./scope";
+import { useFormScope, useFormValidityScope } from "./scope";
 import {
   FieldProps,
   FormState,
@@ -253,6 +253,11 @@ function FormField({
       [formAtom, schema, valueAtom, widgetAtom],
     ),
   );
+
+  // let the form re-check the current value before reading errors: values
+  // set by an action can be saved before the effect below has run
+  const { addValueCheck } = useFormValidityScope();
+  useEffect(() => addValueCheck(valueCheck), [addValueCheck, valueCheck]);
 
   // trigger validation on value change
   const value = useAtomValue(valueAtom);

@@ -3,9 +3,11 @@ import {
   ReactNode,
   useCallback,
   useImperativeHandle,
+  useMemo,
   useRef,
 } from "react";
 import { ScopeProvider } from "bunshi/react";
+import { useAtomCallback } from "jotai/utils";
 
 import {
   FormEditableScope,
@@ -13,10 +15,18 @@ import {
   FormValidityScope,
 } from "./scope";
 import { DataRecord } from "@/services/client/data.types";
+import { useGetErrors } from "./form-errors";
+import { FormAtom, WidgetErrors } from "./types";
 
 export type FormWidgetsHandler = {
   invalid?: () => boolean;
   commit?: () => Promise<void | void[]>;
+  /**
+   * Re-check the current field values, then collect the form errors.
+   * Returns `undefined` when valid, the field errors otherwise (empty when
+   * only a nested widget, e.g. an editable grid row, is invalid).
+   */
+  getErrors: (formAtom: FormAtom) => WidgetErrors[] | undefined;
 };
 
 export const FormWidgetProviders = forwardRef<
@@ -26,6 +36,7 @@ export const FormWidgetProviders = forwardRef<
   const refs = useRef({
     widgets: new Set<FormValidityHandler>(),
     editableWidgets: new Set<() => void>(),
+    valueChecks: new Set<() => void>(),
   });
 
   const handleAddWidgetValidator = useCallback((fn: FormValidityHandler) => {
@@ -40,6 +51,18 @@ export const FormWidgetProviders = forwardRef<
     return () => editableWidgets.delete(fn);
   }, []);
 
+  const handleAddValueCheck = useCallback((fn: () => void) => {
+    const valueChecks = refs.current.valueChecks;
+    valueChecks.add(fn);
+    return () => {
+      valueChecks.delete(fn);
+    };
+  }, []);
+
+  const handleCheckValues = useCallback(() => {
+    refs.current.valueChecks.forEach((check) => check());
+  }, []);
+
   const handleCommitEditableWidgets = useCallback(() => {
     const editableWidgets = refs.current.editableWidgets;
     return Promise.all(Array.from(editableWidgets).map((fn) => fn()));
@@ -52,30 +75,52 @@ export const FormWidgetProviders = forwardRef<
     );
   }, []);
 
+  const getFieldErrors = useGetErrors();
+  const handleGetErrors = useAtomCallback(
+    useCallback(
+      (get, set, formAtom: FormAtom) => {
+        handleCheckValues();
+        const errors = getFieldErrors(get(formAtom));
+        if (errors || handleValidate()) {
+          return errors || [];
+        }
+        return undefined;
+      },
+      [handleCheckValues, getFieldErrors, handleValidate],
+    ),
+  );
+
   useImperativeHandle(
     ref,
     () => ({
       invalid: handleValidate,
       commit: handleCommitEditableWidgets,
+      getErrors: handleGetErrors,
     }),
-    [handleValidate, handleCommitEditableWidgets],
+    [handleValidate, handleCommitEditableWidgets, handleGetErrors],
+  );
+
+  // stable scope values: a new object would re-render every scope consumer
+  const editableScope = useMemo(
+    () => ({
+      id: record?.id,
+      add: handleAddEditableWidget,
+      commit: handleCommitEditableWidgets,
+    }),
+    [record?.id, handleAddEditableWidget, handleCommitEditableWidgets],
+  );
+
+  const validityScope = useMemo(
+    () => ({
+      add: handleAddWidgetValidator,
+      addValueCheck: handleAddValueCheck,
+    }),
+    [handleAddWidgetValidator, handleAddValueCheck],
   );
 
   return (
-    <ScopeProvider
-      scope={FormEditableScope}
-      value={{
-        id: record?.id,
-        add: handleAddEditableWidget,
-        commit: handleCommitEditableWidgets,
-      }}
-    >
-      <ScopeProvider
-        scope={FormValidityScope}
-        value={{
-          add: handleAddWidgetValidator,
-        }}
-      >
+    <ScopeProvider scope={FormEditableScope} value={editableScope}>
+      <ScopeProvider scope={FormValidityScope} value={validityScope}>
         {children}
       </ScopeProvider>
     </ScopeProvider>

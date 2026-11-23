@@ -130,7 +130,7 @@ export function ExpandableFormView({
   const { add: addEditableWidget } = useFormEditableScope();
 
   const showConfirmDirty = useViewConfirmDirty();
-  const getErrors = useGetErrors();
+  const getFieldErrors = useGetErrors();
 
   // Intentionally capture the initial record only — the expandable form manages
   // its own state via editorFormAtom and should not reset when the grid row updates.
@@ -283,11 +283,16 @@ export function ExpandableFormView({
       (get, set, { silent }: { silent?: boolean } = {}) => {
         recordHandler.flush();
 
+        // the widgets are not mounted while the record loads: read the
+        // field errors directly then
+        const handler = widgetHandler.current;
+        const errors = handler
+          ? handler.getErrors(formAtom)
+          : (getFieldErrors(get(formAtom)) ?? undefined);
         const formState = get(formAtom);
-        const errors = getErrors(formState);
 
-        if (errors || widgetHandler.current?.invalid?.()) {
-          if (errors) {
+        if (errors) {
+          if (errors.length) {
             if (silent) {
               onDiscard?.({ id: formState.record.id });
             } else {
@@ -297,7 +302,7 @@ export function ExpandableFormView({
           return Promise.reject();
         }
       },
-      [formAtom, recordHandler, getErrors, onDiscard],
+      [formAtom, recordHandler, getFieldErrors, onDiscard],
     ),
   );
 

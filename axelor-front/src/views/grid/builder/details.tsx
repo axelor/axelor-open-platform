@@ -29,7 +29,7 @@ import {
   useHandleFocus,
   usePrepareSaveRecord,
 } from "../../form";
-import { showErrors, useGetErrors } from "../../form/builder/form-errors";
+import { showErrors } from "../../form/builder/form-errors";
 import { Form, FormState, useFormHandlers } from "../../form/builder";
 
 import styles from "./details.module.scss";
@@ -80,7 +80,6 @@ export function Details({
   const isNew = (record?.id ?? -1) < 0;
   const attachmentItem = useFormAttachment(formAtom);
 
-  const getErrors = useGetErrors();
   const prepareRecordForSave = usePrepareSaveRecord(meta, formAtom);
 
   const setFormReady = useAtomCallback(
@@ -115,19 +114,15 @@ export function Details({
   }, [restoreFormState]);
 
   const doValidate = useAtomCallback(
-    useCallback(
-      async (get) => {
-        const state = get(formAtom);
-        const errors = getErrors(state);
-        if (errors || widgetHandler?.current?.invalid?.()) {
-          if (errors) {
-            showErrors(errors);
-          }
-          return Promise.reject();
+    useCallback(async () => {
+      const errors = widgetHandler.current?.getErrors(formAtom);
+      if (errors) {
+        if (errors.length) {
+          showErrors(errors);
         }
-      },
-      [getErrors, formAtom],
-    ),
+        return Promise.reject();
+      }
+    }, [formAtom]),
   );
 
   const doSave = useAtomCallback(

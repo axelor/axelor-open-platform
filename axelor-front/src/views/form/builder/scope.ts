@@ -259,10 +259,12 @@ export type FormValidityHandler = () => WidgetErrors[] | null;
 
 export type FormValidityScopeState = {
   add: (fn: FormValidityHandler) => void;
+  addValueCheck: (fn: () => void) => () => void;
 };
 
 export const FormValidityScope = createScope<FormValidityScopeState>({
   add: () => () => {},
+  addValueCheck: () => () => {},
 });
 
 const formValidityMolecule = molecule((getMol, getScope) => {

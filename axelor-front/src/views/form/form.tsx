@@ -68,7 +68,7 @@ import {
   useFormHandlers,
 } from "./builder";
 import { createWidgetAtom } from "./builder/atoms";
-import { showErrors, useGetErrors } from "./builder/form-errors";
+import { showErrors } from "./builder/form-errors";
 import {
   FormWidgetProviders,
   FormWidgetsHandler,
@@ -724,19 +724,8 @@ const FormContainer = memo(function FormContainer({
     ),
   );
 
-  const getFieldErrors = useGetErrors();
   const getErrors = useAtomCallback(
-    useCallback(
-      (get) => {
-        const formState = get(formAtom);
-        const errors = getFieldErrors(formState);
-        if (errors || widgetHandler.current?.invalid?.()) {
-          return errors || [];
-        }
-        return;
-      },
-      [formAtom, getFieldErrors],
-    ),
+    useCallback(() => widgetHandler.current?.getErrors(formAtom), [formAtom]),
   );
 
   const handleOnSaveErrors = useAtomCallback(
