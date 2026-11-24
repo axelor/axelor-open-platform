@@ -1,3 +1,4 @@
+import { ScopeProvider } from "bunshi/react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { selectAtom, useAtomCallback } from "jotai/utils";
 import clone from "lodash/cloneDeep";
@@ -43,8 +44,13 @@ import {
 } from "@/views/form/builder";
 import { fallbackFormAtom } from "@/views/form/builder/atoms";
 import { compactM2MValues } from "@/views/form/builder/utils";
+import {
+  FormWidgetProviders,
+  FormWidgetsHandler,
+} from "@/views/form/builder/form-providers";
 import { FormOverlayFocusTrap } from "@/views/form/builder/overlay-scope";
 import {
+  FormEditableScope,
   useFormEditableScope,
   useFormScope,
   useFormValidityScope,
@@ -391,7 +397,8 @@ export const Form = forwardRef<GridFormHandler, GridFormRendererProps>(
     );
 
     const { add: addWidgetValidator } = useFormValidityScope();
-    const { add: addEditableWidget } = useFormEditableScope();
+    const editableScope = useFormEditableScope();
+    const { add: addEditableWidget } = editableScope;
     const { enabled: isCollectionTree } = useCollectionTree();
     const { setCommit } = useCollectionTreeEditable();
     const isTreeGrid =
@@ -438,11 +445,24 @@ export const Form = forwardRef<GridFormHandler, GridFormRendererProps>(
       }
     }, []);
 
-    const getErrors = useGetErrors();
+    const widgetHandler = useRef<FormWidgetsHandler>(null);
+    const getFieldErrors = useGetErrors();
 
-    const checkInvalid = useAtomCallback(
-      useCallback((get) => getErrors(get(formAtom)), [formAtom, getErrors]),
+    // re-check the row fields before reading their errors: values set by an
+    // action can be saved before the fields have re-validated
+    const getErrors = useAtomCallback(
+      useCallback(
+        (get) => {
+          const handler = widgetHandler.current;
+          return handler
+            ? handler.getErrors(formAtom)
+            : (getFieldErrors(get(formAtom)) ?? undefined);
+        },
+        [formAtom, getFieldErrors],
+      ),
     );
+
+    const checkInvalid = useCallback(() => getErrors() ?? null, [getErrors]);
 
     const handleCancel = useCallback(
       (columnIndex?: number) =>
@@ -499,9 +519,11 @@ export const Form = forwardRef<GridFormHandler, GridFormRendererProps>(
           const formState = get(formAtom);
 
           const checkErrors = () => {
-            const errors = getErrors(formState);
+            const errors = getErrors();
             if (errors) {
-              showErrors(errors);
+              if (errors.length) {
+                showErrors(errors);
+              }
               return true;
             }
             return false;
@@ -757,18 +779,27 @@ export const Form = forwardRef<GridFormHandler, GridFormRendererProps>(
           >
             <ClickAwayListener onClickAway={handleClickOutside}>
               <Box d="flex">
-                <FormComponent
-                  {...({} as FormProps)}
-                  schema={view}
-                  fields={fields!}
-                  layout={CustomLayout as unknown as FormLayout}
-                  layoutProps={{ columns }}
-                  readonly={false}
-                  formAtom={formAtom}
-                  actionHandler={actionHandler}
-                  actionExecutor={actionExecutor}
-                  recordHandler={recordHandler}
-                />
+                <FormWidgetProviders ref={widgetHandler}>
+                  {/* keep the parent editable scope: a button in the row
+                      commits the row through it */}
+                  <ScopeProvider
+                    scope={FormEditableScope}
+                    value={editableScope}
+                  >
+                    <FormComponent
+                      {...({} as FormProps)}
+                      schema={view}
+                      fields={fields!}
+                      layout={CustomLayout as unknown as FormLayout}
+                      layoutProps={{ columns }}
+                      readonly={false}
+                      formAtom={formAtom}
+                      actionHandler={actionHandler}
+                      actionExecutor={actionExecutor}
+                      recordHandler={recordHandler}
+                    />
+                  </ScopeProvider>
+                </FormWidgetProviders>
               </Box>
             </ClickAwayListener>
           </Box>
