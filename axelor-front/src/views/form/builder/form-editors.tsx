@@ -32,7 +32,7 @@ import { MetaScope, useViewTab } from "@/view-containers/views/scope";
 
 import { Layout as FormViewLayout } from "../form";
 import { getTopError, useGetErrors } from "./form-errors";
-import { createFormAtom, formDirtyUpdater } from "./atoms";
+import { createFormAtom, formDirtyUpdater, setInvalidAtom } from "./atoms";
 import { Form, useFormHandlers, usePermission } from "./form";
 import { FieldControl } from "./form-field";
 import { GridLayout } from "./form-layouts";
@@ -41,6 +41,7 @@ import {
   useCanDirty,
   useFormReady,
   useFormScope,
+  useFormValidityScope,
 } from "./scope";
 import {
   FieldProps,
@@ -48,7 +49,6 @@ import {
   FormState,
   ValueAtom,
   WidgetAtom,
-  WidgetErrors,
   WidgetState,
 } from "./types";
 import {
@@ -555,27 +555,12 @@ function useItemsFamily({
     return [];
   }, []);
 
-  const [errors, setErrors] = useState<Record<string, boolean>>({});
-  const [initialInvalid, setInitialInvalid] = useState<boolean>(false);
+  // items validity, applied to the field right away (see handleInvalid)
+  const errorsRef = useRef<Record<string, boolean>>({});
+  const initialInvalidRef = useRef(false);
   const [initialItem, setInitialItem] = useState<DataRecord>();
 
   const setInvalid = useSetAtom(setInvalidAtom);
-  const handleInvalid = useCallback(
-    (value: DataRecord, invalid: boolean) => {
-      if (value && isInitial(value) && isClean(value)) {
-        setInitialInvalid(invalid);
-        return;
-      }
-
-      if (value) {
-        const invalid_ =
-          invalid || (value.id && value.id <= 0 && required && isClean(value));
-        setInitialInvalid(false);
-        setErrors((errors) => ({ ...errors, [value.id!]: invalid_ }));
-      }
-    },
-    [isClean, isInitial, required],
-  );
 
   const itemsAtom = useMemo(() => {
     return atom(
@@ -750,30 +735,49 @@ function useItemsFamily({
   const items = useAtomValue(itemsAtom);
   const isCleanInitial = !!initialItem && isClean(initialItem);
 
-  const itemsLength = items?.length;
   const ensureValid = useAtomCallback(
     useCallback(
       (get) => {
-        if (initialItem || itemsLength === 0) {
+        const currItems = get(itemsAtom);
+        if (initialItem || currItems.length === 0) {
           return setInvalid(widgetAtom, false);
         }
-        const currItems = get(itemsAtom);
-        const invalid = currItems.map((x) => errors[x.id!]).some((x) => x);
-        setInvalid(widgetAtom, invalid || initialInvalid);
+        const errors = errorsRef.current;
+        const invalid = currItems.some((x) => errors[x.id!]);
+        setInvalid(widgetAtom, invalid || initialInvalidRef.current);
       },
-      [
-        errors,
-        initialInvalid,
-        initialItem,
-        itemsAtom,
-        setInvalid,
-        widgetAtom,
-        itemsLength,
-      ],
+      [initialItem, itemsAtom, setInvalid, widgetAtom],
     ),
   );
 
-  useEffect(() => ensureValid(), [ensureValid]);
+  // update the field validity right away, not on the next render: the form
+  // re-checks the editor fields right before reading errors (e.g. a save
+  // after an action)
+  const handleInvalid = useCallback(
+    (value: DataRecord, invalid: boolean) => {
+      if (value && isInitial(value) && isClean(value)) {
+        initialInvalidRef.current = invalid;
+      } else if (value) {
+        const invalid_ =
+          invalid || (value.id && value.id <= 0 && required && isClean(value));
+        initialInvalidRef.current = false;
+        errorsRef.current = { ...errorsRef.current, [value.id!]: !!invalid_ };
+      } else {
+        return;
+      }
+      ensureValid();
+    },
+    [isClean, isInitial, required, ensureValid],
+  );
+
+  useEffect(() => ensureValid(), [ensureValid, items]);
+
+  // let the form re-check the items validity before reading errors: an
+  // action can replace the items (e.g. set a valid m2o record over an invalid
+  // one) and save before the effect above has run
+  const { addValueCheck } = useFormValidityScope();
+  useEffect(() => addValueCheck(ensureValid), [addValueCheck, ensureValid]);
+
   useEffect(() => {
     if (items.length === 0 && canShowNew) ensureNew();
   }, [canShowNew, ensureNew, items.length]);
@@ -893,26 +897,6 @@ const ItemEditor = memo(function ItemEditor({
     </div>
   );
 });
-
-const setInvalidAtom = atom(
-  null,
-  (
-    get,
-    set,
-    widgetAtom: WidgetAtom,
-    invalid: boolean,
-    widgetErrors?: WidgetErrors | null,
-  ) => {
-    const state = get(widgetAtom);
-    const errors = invalid
-      ? widgetErrors || {
-          invalid: i18n.get("{0} is invalid", state.attrs.title),
-        }
-      : {};
-    if (isEqual(errors, state.errors ?? {})) return;
-    set(widgetAtom, (prev) => ({ ...prev, errors }));
-  },
-);
 
 const EMPTY_RECORD = Object.freeze({});
 
@@ -1195,15 +1179,18 @@ const RecordEditor = memo(function RecordEditor({
   );
   const invalid = useAtomValue(invalidAtom);
 
+  // read the current editor state rather than the last rendered `invalid`:
+  // the form re-checks the editor fields right before reading errors (e.g. a
+  // save after an action), before this editor has re-rendered
   const checkInvalid = useAtomCallback(
     useCallback(
       (get) => {
         const value = get(valueAtom);
+        const editorErrors = getErrors(get(editorAtom));
         let errors;
 
-        if (invalid && editor.json) {
-          const state = get(editorAtom);
-          errors = getErrors(state)?.reduce(
+        if (editorErrors && editor.json) {
+          errors = editorErrors.reduce(
             (errorList, fieldErrors) => {
               const top = getTopError(fieldErrors);
               if (!top) return errorList;
@@ -1213,9 +1200,9 @@ const RecordEditor = memo(function RecordEditor({
           );
         }
 
-        setInvalid(value, invalid, errors);
+        setInvalid(value, editorErrors !== null, errors);
       },
-      [invalid, setInvalid, editorAtom, editor.json, getErrors, valueAtom],
+      [setInvalid, editorAtom, editor.json, getErrors, valueAtom],
     ),
   );
 
@@ -1264,9 +1251,10 @@ const RecordEditor = memo(function RecordEditor({
     };
   }, [resetStates]);
 
+  // re-check when the rendered validity changes
   useEffect(() => {
     checkInvalid();
-  }, [checkInvalid]);
+  }, [checkInvalid, invalid]);
 
   useEffect(() => {
     if (id === idRef.current) return;

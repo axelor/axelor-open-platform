@@ -1,16 +1,25 @@
 import { useMemo } from "react";
 import { produce, WritableDraft } from "immer";
 import { PrimitiveAtom, SetStateAction, atom } from "jotai";
+import isEqual from "lodash/isEqual";
 
 import { isCleanDummy, mergeCleanDummy } from "@/services/client/data-utils";
 import { DataContext, DataRecord } from "@/services/client/data.types";
+import { i18n } from "@/services/client/i18n";
 import { ViewData } from "@/services/client/meta";
 import { ActionView, FormView, Schema } from "@/services/client/meta.types";
 import { focusAtom } from "@/utils/atoms";
 import { deepEqual, deepGet, deepSet } from "@/utils/objects";
 import { ActionExecutor } from "@/view-containers/action";
 
-import { Attrs, FormAtom, FormState, WidgetAtom, WidgetState } from "./types";
+import {
+  Attrs,
+  FormAtom,
+  FormState,
+  WidgetAtom,
+  WidgetErrors,
+  WidgetState,
+} from "./types";
 import {
   createContextParams,
   defaultAttrs as getDefaultAttrs,
@@ -386,3 +395,34 @@ export function useWidgetAttrsAtomByName({
     [name, formAtom],
   );
 }
+
+// set the editor validity (`invalid`, or `errors` for a JSON editor) and keep
+// the field's own errors (e.g. `required`): the form runs the field and editor
+// checks in any order right before reading errors
+export const setInvalidAtom = atom(
+  null,
+  (
+    get,
+    set,
+    widgetAtom: WidgetAtom,
+    invalid: boolean,
+    widgetErrors?: WidgetErrors | null,
+  ) => {
+    const state = get(widgetAtom);
+    const {
+      invalid: _invalid,
+      errors: _errors,
+      ...fieldErrors
+    } = state.errors ?? {};
+    const errors = invalid
+      ? {
+          ...fieldErrors,
+          ...(widgetErrors || {
+            invalid: i18n.get("{0} is invalid", state.attrs.title),
+          }),
+        }
+      : fieldErrors;
+    if (isEqual(errors, state.errors ?? {})) return;
+    set(widgetAtom, (prev) => ({ ...prev, errors }));
+  },
+);
