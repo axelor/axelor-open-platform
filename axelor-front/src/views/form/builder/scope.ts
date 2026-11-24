@@ -276,10 +276,17 @@ export function useFormValidityScope() {
   return useAtomValue(scopeAtom);
 }
 
+export type EditableCommitOptions = {
+  /** the commit runs inside an action (e.g. a `save` action): don't wait for the action queue */
+  saveFromAction?: boolean;
+};
+
+export type EditableCommitHandler = (options?: EditableCommitOptions) => void;
+
 export type FormEditableScopeState = {
   id?: null | number | string;
-  add: (fn: () => void) => () => void;
-  commit: () => void | Promise<void | void[]>;
+  add: (fn: EditableCommitHandler) => () => void;
+  commit: (options?: EditableCommitOptions) => void | Promise<void | void[]>;
 };
 
 export const FormEditableScope = createScope<FormEditableScopeState>({

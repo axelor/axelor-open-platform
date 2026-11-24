@@ -10,6 +10,8 @@ import { ScopeProvider } from "bunshi/react";
 import { useAtomCallback } from "jotai/utils";
 
 import {
+  EditableCommitHandler,
+  EditableCommitOptions,
   FormEditableScope,
   FormValidityHandler,
   FormValidityScope,
@@ -20,7 +22,7 @@ import { FormAtom, WidgetErrors } from "./types";
 
 export type FormWidgetsHandler = {
   invalid?: () => boolean;
-  commit?: () => Promise<void | void[]>;
+  commit?: (options?: EditableCommitOptions) => Promise<void | void[]>;
   /**
    * Re-check the current field values, then collect the form errors.
    * Returns `undefined` when valid, the field errors otherwise (empty when
@@ -35,7 +37,7 @@ export const FormWidgetProviders = forwardRef<
 >(function FormWidgetProviders({ children, record }, ref) {
   const refs = useRef({
     widgets: new Set<FormValidityHandler>(),
-    editableWidgets: new Set<() => void>(),
+    editableWidgets: new Set<EditableCommitHandler>(),
     valueChecks: new Set<() => void>(),
   });
 
@@ -45,7 +47,7 @@ export const FormWidgetProviders = forwardRef<
     return () => widgets.delete(fn);
   }, []);
 
-  const handleAddEditableWidget = useCallback((fn: () => void) => {
+  const handleAddEditableWidget = useCallback((fn: EditableCommitHandler) => {
     const editableWidgets = refs.current.editableWidgets;
     editableWidgets.add(fn);
     return () => editableWidgets.delete(fn);
@@ -63,10 +65,13 @@ export const FormWidgetProviders = forwardRef<
     refs.current.valueChecks.forEach((check) => check());
   }, []);
 
-  const handleCommitEditableWidgets = useCallback(() => {
-    const editableWidgets = refs.current.editableWidgets;
-    return Promise.all(Array.from(editableWidgets).map((fn) => fn()));
-  }, []);
+  const handleCommitEditableWidgets = useCallback(
+    (options?: EditableCommitOptions) => {
+      const editableWidgets = refs.current.editableWidgets;
+      return Promise.all(Array.from(editableWidgets).map((fn) => fn(options)));
+    },
+    [],
+  );
 
   const handleValidate = useCallback(() => {
     const widgets = refs.current.widgets;

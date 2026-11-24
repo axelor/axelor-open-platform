@@ -317,6 +317,7 @@ export function ExpandableFormView({
           shouldClose?: boolean;
           shouldReload?: boolean;
           callOnSave?: boolean;
+          saveFromAction?: boolean;
         } = {},
       ) => {
         const {
@@ -325,6 +326,7 @@ export function ExpandableFormView({
           shouldClose = false,
           shouldReload = true,
           callOnSave = true,
+          saveFromAction,
         } = opts;
 
         // XXX: Need to find a way to coordinate top save and grid commit.
@@ -333,10 +335,14 @@ export function ExpandableFormView({
           await actionExecutor.waitFor(300);
         }
 
-        await actionExecutor.wait();
+        // a save action waits for this save: waiting for the action queue
+        // would never end
+        if (!saveFromAction) {
+          await actionExecutor.wait();
+        }
 
         if (!autoSave) {
-          await widgetHandler.current?.commit?.();
+          await widgetHandler.current?.commit?.({ saveFromAction });
         }
 
         await doValidate({ silent });
@@ -486,7 +492,9 @@ export function ExpandableFormView({
   }
 
   useEffect(() => {
-    return addEditableWidget?.(doSave);
+    return addEditableWidget?.((options) =>
+      doSave({ saveFromAction: options?.saveFromAction }),
+    );
   }, [addEditableWidget, doSave]);
 
   useAsyncEffect(async () => {

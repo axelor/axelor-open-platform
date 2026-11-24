@@ -38,6 +38,7 @@ import { focusAtom } from "@/utils/atoms";
 import { Formatters } from "@/utils/format";
 import { toCamelCase } from "@/utils/names";
 import { findViewItem } from "@/utils/schema";
+import { executeWithoutQueue } from "@/view-containers/action";
 import { isAdvancedSearchView } from "@/view-containers/advance-search/utils";
 import { useSetPopupHandlers } from "@/view-containers/view-popup/handler";
 import { ViewToolBar } from "@/view-containers/view-toolbar";
@@ -954,6 +955,12 @@ const FormContainer = memo(function FormContainer({
             await dataStore.save(record);
             return;
           }
+          // commit the editable widgets (e.g. a grid row being edited), as
+          // the toolbar save does; this runs inside an action, so they must
+          // not wait for the action queue nor queue their own save actions
+          await executeWithoutQueue(async () =>
+            widgetHandler.current?.commit?.({ saveFromAction: true }),
+          );
           const { record: rec, dirty: formDirty } = get(formAtom);
           const dirty = get(dirtyAtom) || formDirty;
           const isNew = (rec.id || 0) <= 0;

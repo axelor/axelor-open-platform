@@ -50,6 +50,7 @@ import {
 } from "@/views/form/builder/form-providers";
 import { FormOverlayFocusTrap } from "@/views/form/builder/overlay-scope";
 import {
+  EditableCommitOptions,
   FormEditableScope,
   useFormEditableScope,
   useFormScope,
@@ -589,7 +590,7 @@ export const Form = forwardRef<GridFormHandler, GridFormRendererProps>(
 
     const handleRecordCommit = useAtomCallback(
       useCallback(
-        (get, set) => {
+        (get, set, options?: EditableCommitOptions) => {
           const { record } = get(formAtom);
 
           if (isEqual(record, recordRef.current)) {
@@ -598,9 +599,23 @@ export const Form = forwardRef<GridFormHandler, GridFormRendererProps>(
 
           recordRef.current = record;
 
-          return handleSave({ saveFromEdit: true });
+          return handleSave({
+            saveFromEdit: true,
+            saveFromAction: options?.saveFromAction,
+          });
         },
         [formAtom, handleSave],
+      ),
+    );
+
+    // the row is saved: the parent save that follows commits the editable
+    // widgets, which must not save this row again
+    const markCommitted = useAtomCallback(
+      useCallback(
+        (get) => {
+          recordRef.current = get(formAtom).record;
+        },
+        [formAtom],
       ),
     );
 
@@ -616,9 +631,10 @@ export const Form = forwardRef<GridFormHandler, GridFormRendererProps>(
             forceValidate: true,
           }),
         );
+        markCommitted();
         return parentActionHandler.save.bind(parentActionHandler)();
       });
-    }, [actionHandler, parentActionHandler, handleSave]);
+    }, [actionHandler, parentActionHandler, handleSave, markCommitted]);
 
     useTabShortcut({
       key: "g",
