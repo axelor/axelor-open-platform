@@ -1,4 +1,32 @@
+import get from "lodash/get";
+import lodashToPath from "lodash/toPath";
+
 import { isPlainObject } from "./types";
+
+const UNSAFE_PATH_KEYS = ["constructor", "prototype", "__proto__"];
+
+/**
+ * Get value from the object by the given path, like lodash `get`, but
+ * refuse paths going through `constructor`, `prototype` or `__proto__`.
+ *
+ * Use it for paths coming from templates or user data, which must not
+ * reach `Function` or a shared prototype.
+ *
+ * Only string paths are resolved. The keys of any other path (an array of
+ * objects, an object) are converted to strings each time they are read, so
+ * they could give a safe key when checked and `constructor` when followed.
+ *
+ * @param obj the object
+ * @param path the path to the value
+ */
+export function safeGet(obj: unknown, path: string) {
+  if (typeof path !== "string") return undefined;
+  const keys = lodashToPath(path);
+  if (keys.some((key) => UNSAFE_PATH_KEYS.includes(key))) return undefined;
+  // The path, not the keys: lodash first looks for the whole path as a key
+  // (records have dotted keys like `partner.name`), else follows these keys
+  return get(obj, path);
+}
 
 export type ObjectKey = string | symbol;
 

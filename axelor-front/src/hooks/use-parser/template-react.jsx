@@ -37,6 +37,7 @@ import { CUSTOM_COMPONENTS } from "@/views/custom";
 import { legacyClassNames } from "@/styles/legacy";
 import { LoadingCache } from "@/utils/cache";
 import { parseSafe } from "./parser";
+import { readOnly } from "./sandbox";
 import { Formatters } from "@/utils/format.ts";
 
 const COMPONENTS = {
@@ -76,7 +77,10 @@ const COMPONENTS = {
 function createContext(context) {
   return new Proxy(context, {
     get(target, p, receiver) {
-      return p in COMPONENTS ? COMPONENTS[p] : Reflect.get(target, p, receiver);
+      // read-only: a template must not change them for the whole application
+      return p in COMPONENTS
+        ? readOnly(COMPONENTS[p])
+        : Reflect.get(target, p, receiver);
     },
     set(target, p, newValue, receiver) {
       Reflect.set(target, p, newValue);

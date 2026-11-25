@@ -1,4 +1,11 @@
-import { deepClone, deepEqual, deepGet, deepMerge, deepSet } from "./objects";
+import {
+  deepClone,
+  deepEqual,
+  deepGet,
+  deepMerge,
+  deepSet,
+  safeGet,
+} from "./objects";
 import { isPlainObject } from "./types";
 
 describe("deepGet tests", () => {
@@ -250,5 +257,71 @@ describe("deepClone tests", () => {
     // circular
     expect(cloned.items[0].ref).not.toBe(obj.items[0].ref);
     expect(cloned.items[0].ref).toBe(cloned);
+  });
+});
+
+describe("safeGet tests", () => {
+  it("should get deep value", () => {
+    const obj = { some: { nested: { value: 1 }, items: [{ name: "Some" }] } };
+    expect(safeGet(obj, "some.nested.value")).toBe(1);
+    expect(safeGet(obj, "some.items[0].name")).toBe("Some");
+    expect(safeGet(obj, "some.items.0.name")).toBe("Some");
+    expect(safeGet(obj, "some.thing")).toBeUndefined();
+  });
+
+  it("should prefer an exact dotted key, like lodash get", () => {
+    expect(safeGet({ "partner.name": "Alice" }, "partner.name")).toBe("Alice");
+    expect(
+      safeGet(
+        { "partner.name": "Alice", partner: { name: "Bob" } },
+        "partner.name",
+      ),
+    ).toBe("Alice");
+    expect(
+      safeGet(
+        { "partner.constructor": "x", partner: {} },
+        "partner.constructor",
+      ),
+    ).toBeUndefined();
+  });
+
+  it("should not reach constructors or prototypes", () => {
+    const obj = { name: "x", items: [] };
+    for (const path of [
+      "constructor",
+      "constructor.constructor",
+      "name.constructor.constructor",
+      "items.constructor",
+      "__proto__",
+      "__proto__.constructor",
+      "items['constructor']",
+      'items["__proto__"]',
+      "items[constructor]",
+      "prototype",
+    ]) {
+      expect(safeGet(obj, path)).toBeUndefined();
+    }
+  });
+
+  // A key object is converted to a string each time it is read: it could
+  // give a safe key when checked, then `constructor` when followed
+  it("should not resolve non-string paths", () => {
+    const obj = { name: "x", some: { value: 1 }, 0: "zero" };
+    const changingKey = () => {
+      let reads = 0;
+      return { toString: () => (reads++ ? "constructor" : "name") };
+    };
+    for (const path of [
+      [changingKey(), changingKey()],
+      changingKey(),
+      ["constructor", "constructor"],
+      ["some", "value"],
+      { toString: () => "name" },
+      0,
+      null,
+      undefined,
+    ]) {
+      expect(safeGet(obj, path as unknown as string)).toBeUndefined();
+    }
   });
 });

@@ -1,4 +1,3 @@
-import get from "lodash/get";
 import padStart from "lodash/padStart";
 
 import { DataContext, DataRecord } from "@/services/client/data.types";
@@ -8,6 +7,7 @@ import { Field, JsonField } from "@/services/client/meta.types";
 import { getMultiValues } from "@/views/form/widgets/selection/utils";
 
 import { getJSON } from "./data-record";
+import { safeGet } from "./objects";
 import { toKebabCase } from "./names";
 
 export type FormatOptions = {
@@ -164,7 +164,7 @@ const formatNumber: Formatter = (value, opts = {}) => {
   if ((serverType ?? type)?.toUpperCase() === "DECIMAL") {
     // referencing another field in the context?
     if (typeof scale === "string") {
-      scale = +((get(context, scale) as number) ?? scale);
+      scale = +((safeGet(context, scale) as number) ?? scale);
     }
 
     if (typeof scale !== "number" || isNaN(scale)) {
@@ -176,7 +176,7 @@ const formatNumber: Formatter = (value, opts = {}) => {
 
   if (currency) {
     // referencing another field in the context?
-    currency = get(context, currency) as string;
+    currency = safeGet(context, currency) as string;
   } else if (currencyText) {
     // else it is the currency text (legacy angular filter)
     currency = currencyText;
@@ -222,7 +222,7 @@ const formatPercent: Formatter = (value, opts = {}) => {
 
   // referencing another field in the context?
   if (typeof scale === "string") {
-    scale = (get(context, scale) as number) ?? scale;
+    scale = (safeGet(context, scale) as number) ?? scale;
   }
 
   let num = +value;
@@ -267,7 +267,7 @@ const formatOne: Formatter = (value, opts = {}) => {
 
   function getValue(val: DataRecord, name: string) {
     const key = `$t:${name}`;
-    return val[key] ?? get(val, name);
+    return val[key] ?? safeGet(val, name);
   }
 
   return (
@@ -317,9 +317,12 @@ const format: Formatter = (value, opts = {}) => {
   if (context && val === undefined) {
     if (props && (props as JsonField).jsonField) {
       const { jsonField, jsonPath } = props as JsonField;
-      val = get(getJSON(get(context, jsonField as string)), jsonPath as string);
+      val = safeGet(
+        getJSON(safeGet(context, jsonField as string)),
+        jsonPath as string,
+      );
     } else if (name?.includes(".") && value === undefined) {
-      val = get(context, name);
+      val = safeGet(context, name);
     }
   }
 

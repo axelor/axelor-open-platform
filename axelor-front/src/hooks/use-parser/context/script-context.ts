@@ -1,4 +1,3 @@
-import get from "lodash/get";
 import isEmpty from "lodash/isEmpty";
 
 import { isPlainObject } from "@/services/client/data-utils";
@@ -9,6 +8,7 @@ import { Property, Schema } from "@/services/client/meta.types";
 import { session } from "@/services/client/session";
 import format from "@/utils/format";
 import { axelor } from "@/utils/globals";
+import { safeGet } from "@/utils/objects";
 import {
   toCamelCase,
   toKebabCase,
@@ -16,6 +16,7 @@ import {
   toTitleCase,
 } from "@/utils/names";
 import { unaccent } from "@/utils/sanitize";
+import { readOnly } from "../sandbox";
 import { ActionOptions } from "@/view-containers/action";
 
 export type ScriptContextOptions = {
@@ -49,10 +50,11 @@ export function createScriptContext(
   });
   const noFields = isEmpty(fields) && !$getField;
 
+  // read-only: a template must not replace them for the whole application
   const globalHelpers = {
-    $alerts: axelor.alerts,
-    $dialogs: axelor.dialogs,
-    $openView: axelor.openView,
+    $alerts: readOnly(axelor.alerts),
+    $dialogs: readOnly(axelor.dialogs),
+    $openView: readOnly(axelor.openView),
   };
 
   const helpers = {
@@ -69,7 +71,7 @@ export function createScriptContext(
       return i18n.get(key, ...args);
     },
     $get(path: string) {
-      const value = get(context, path);
+      const value = safeGet(context, path);
       if (value === undefined) {
         const dotIndex = path.indexOf(".");
         const key = path.substring(0, dotIndex);
@@ -78,7 +80,7 @@ export function createScriptContext(
           const jsonText = context[key];
           const json = tryJson(jsonText);
           if (json) {
-            return get(json, subPath);
+            return safeGet(json, subPath);
           }
         }
       }
@@ -201,14 +203,14 @@ export function createScriptContext(
             const jsonText = record[key];
             const json = tryJson(jsonText);
             if (json) {
-              record = get(json, subPath) || {};
+              record = safeGet(json, subPath) || {};
               model = field.target;
             }
           }
         } else {
           const field = getField(fieldName);
           if (field && field.target) {
-            record = get(record, fieldName) || {};
+            record = safeGet(record, fieldName) || {};
             model = field.target;
           }
         }
@@ -286,7 +288,10 @@ export function createScriptContext(
         return undefined;
       }
 
-      const value = Reflect.get(target, p, receiver) ?? get(target, p);
+      // `safeGet`: a dotted key like "constructor.constructor" is a path
+      const value =
+        Reflect.get(target, p, receiver) ??
+        (typeof p === "string" ? safeGet(target, p) : undefined);
       if (p === "id" && value && value <= 0) {
         return null;
       }

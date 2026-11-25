@@ -1,8 +1,11 @@
 /* eslint-disable no-new-func */
 import * as Babel from "@babel/standalone";
-import React from "react";
+import { addBuiltins, sandbox } from "./sandbox";
 
-import { sanitize } from "@/utils/sanitize";
+// The names Babel counts as bound in any program: `ScopeTransformer` leaves
+// them to templates, as the globals of the application.
+const GLOBALS = Babel.packages.traverse.Scope.globals;
+addBuiltins(GLOBALS);
 
 const blockedList = [
   "eval",
@@ -17,8 +20,25 @@ const blockedList = [
   "__proto__",
   "prototype",
   "constructor",
+  // gives `Symbol.for(...)`, needed to forge React elements
+  "Symbol",
+  // the runtime checks passed to the compiled code (see sandbox.js)
+  "__sandbox__",
 ];
-const blockedProps = new Set(blockedList);
+const blockedProps = new Set([
+  ...blockedList,
+  // templates create elements with JSX only, which is checked at runtime
+  "createElement",
+  "cloneElement",
+  // React's brand for elements and component types
+  "$$typeof",
+  // `({}).__lookupGetter__("__proto__")` is the `__proto__` getter, which
+  // gives any prototype; the others define or read accessors the same way
+  "__lookupGetter__",
+  "__lookupSetter__",
+  "__defineGetter__",
+  "__defineSetter__",
+]);
 
 // Globals allowed as X.method() — only needed for names in blockedList
 const allowedGlobals = new Map([
@@ -35,8 +55,6 @@ const allowedGlobalFunctions = new Set([
   "String",
   "Boolean",
 ]);
-
-const sanitizeURL = ["xlinkHref", "src", "href", "action", "formAction"];
 
 function ScopeTransformer({ types: t, template }) {
   const helpers = [];
@@ -63,10 +81,9 @@ function ScopeTransformer({ types: t, template }) {
           || value === (function*(){}).constructor
           || value === (async function*(){}).constructor
         ) throw new Error("Access to 'Function' is not allowed.");
-        if (value === React.createElement) throw new Error("Access to 'React.createElement' is not allowed.");
-        if (value === React.cloneElement) throw new Error("Access to 'React.cloneElement' is not allowed.");
+        __sandbox__.checkReactAccess(value);
         return typeof value === "function" ? value.bind(obj) : value;
-      }`
+      }`,
     );
   }
 
@@ -80,19 +97,7 @@ function ScopeTransformer({ types: t, template }) {
       }`,
       {
         checkFunction: validateFunction(file),
-      }
-    );
-  }
-
-  function validateURL(file) {
-    return addHelper(
-      file,
-      "checkURL",
-      `function %%name%%(value) {
-        const isJavaScriptProtocol = /^[\\u0000-\\u001F ]*j[\\r\\n\\t]*a[\\r\\n\\t]*v[\\r\\n\\t]*a[\\r\\n\\t]*s[\\r\\n\\t]*c[\\r\\n\\t]*r[\\r\\n\\t]*i[\\r\\n\\t]*p[\\r\\n\\t]*t[\\r\\n\\t]*\\:/i;
-        if (typeof value === 'string' && isJavaScriptProtocol.test(value)) throw new Error("javascript: URLs are not allowed.");
-        return value;
-      }`
+      },
     );
   }
 
@@ -111,121 +116,11 @@ function ScopeTransformer({ types: t, template }) {
         }
         // Return the normalized key so coercion happens once and cannot mutate later.
         return value;
-      }`
-    );
-  }
-
-  function elementProxy(file) {
-    return addHelper(
-      file,
-      "trapElement",
-      `function %%name%%(element) {
-        if (element == null || typeof element !== 'object') return element;
-        const allowed = [
-          'dir', 'class', 'style', 'draggable', 'value', 'checked', 'selected', 'multiple', 'cols', 'placeholder',
-          'clientTop', 'clientLeft', 'clientWidth', 'clientHeight',
-          'offsetTop', 'offsetLeft', 'offsetWidth', 'offsetHeight',
-          'scrollTop', 'scrollLeft', 'scrollWidth', 'scrollHeight',
-          'focus', 'blur', 'click', 'select', 'setRangeText', 'setSelectionRange', 'scrollIntoView'
-        ];
-        return new Proxy(element || {}, {
-          has(target, name) {
-            return allowed.includes(name);
-          },
-          get(target, name) {
-            const value = this.has(target, name) ? Reflect.get(target, name) : undefined;
-            return typeof value === 'function' ? value.bind(target) : value;
-          },
-        });
-      }`
-    );
-  }
-
-  function trapEvent(file) {
-    return addHelper(
-      file,
-      "trapEvent",
-      `function %%name%%(handler) {
-        const elements = ['target', 'currentTarget'];
-        const blocked = ['nativeEvent'];
-        return function (event) {
-          if (event == null || typeof event !== 'object') return handler(event);
-          const e = new Proxy(event, {
-            has(target, name) {
-              return !blocked.includes(name) && Reflect.has(target, name);
-            },
-            get(target, name) {
-              if (blocked.includes(name)) return undefined;
-              const value = Reflect.get(target, name);
-              return elements.includes(name) ? %%proxy%%(value) : typeof value === 'function' ? value.bind(target) : value;
-            },
-          });
-          return handler(e);
-        }
       }`,
-      {
-        proxy: elementProxy(file),
-      }
-    );
-  }
-
-  function trapRef(file) {
-    return addHelper(
-      file,
-      "trapRef",
-      `function %%name%%(ref) {
-        return typeof ref === 'function'
-          ? element => ref(%%proxy%%(element))
-          : element => {
-              ref.current = element ? %%proxy%%(element) : null;
-              return ref;
-            };
-      }`,
-      {
-        proxy: elementProxy(file),
-      }
-    );
-  }
-
-  function trapProps(file) {
-    return addHelper(
-      file,
-      "trapProps",
-      `function %%name%%(props) {
-        if (props) {
-          for (let name in props) {
-            const value = props[name];
-            if (name.startsWith('on')) props[name] = %%trapEvent%%(props[name]);
-            if (name === 'ref') props[name] = %%trapRef%%(props[name]);
-          }
-        }
-        return props;
-      }`,
-      {
-        trapEvent: trapEvent(file),
-        trapRef: trapRef(file),
-      }
-    );
-  }
-
-  function sanitize(file) {
-    return addHelper(
-      file,
-      "sanitize",
-      `function %%name%%(markup) {
-        return markup && markup.__html
-          ? { __html: %%sanitizeHTML%%(markup.__html) }
-          : markup;
-      }`,
-      {
-        sanitizeHTML: (usingSanitize =
-          file.scope.generateUidIdentifier("sanitizeHTML")),
-      }
     );
   }
 
   let ctx;
-  let usingSanitize;
 
   const visited = new WeakSet();
   const isVisited = (v) => {
@@ -236,8 +131,78 @@ function ScopeTransformer({ types: t, template }) {
   const jsxMemberObject = Symbol();
   const isReact = (node) => t.isIdentifier(node) && node.name === "React";
 
+  // Whether the identifier at `path` declares a name (`let x`, a parameter)
+  function isDeclaration(path) {
+    const { node } = path;
+    for (let scope = path.scope; scope; scope = scope.parent) {
+      const binding = scope.getOwnBinding(node.name);
+      if (binding) return binding.identifier === node;
+    }
+    return false;
+  }
+
+  // Where `name` resolves when `path` uses it: "template" when the template
+  // declares it, "global" for a JS built-in, else nothing (the context).
+  // Babel puts the declarations of a function body (or a catch block) in the
+  // same scope as its parameters, but at runtime a parameter only sees the
+  // other parameters and the outer scopes.
+  function resolve(path, name) {
+    for (let scope = path.scope; scope; scope = scope.parent) {
+      const binding = scope.getOwnBinding(name);
+      if (!binding) continue;
+      const owner = scope.path;
+      const params = owner.isFunction()
+        ? owner.get("params")
+        : owner.isCatchClause()
+          ? [owner.get("param")]
+          : [];
+      const inParams = params.some(
+        (param) => param.node && (path === param || path.isDescendant(param)),
+      );
+      const isParam =
+        binding.kind === "local" || // function or class name
+        params.some(
+          (param) =>
+            param.node &&
+            t.getBindingIdentifiers(param.node)[name] === binding.identifier,
+        );
+      if (inParams && !isParam) continue;
+      return "template";
+    }
+    // JS built-ins (`Math`, `JSON`, ...), which Babel counts as bound
+    return path.scope.getProgramParent().hasBinding(name) ? "global" : null;
+  }
+
+  const isBound = (path, name) => resolve(path, name) !== null;
+
+  // Whether the member or name at `path` is written to: assigned, updated,
+  // deleted, or a target of a destructuring assignment or of a `for` loop
+  function isWriteTarget(path) {
+    const { node, parentPath: parent } = path;
+    if (parent.isAssignmentExpression({ left: node })) return true;
+    if (parent.isUpdateExpression()) return true;
+    if (parent.isUnaryExpression({ operator: "delete" })) return true;
+    if (parent.isForXStatement({ left: node })) return true;
+    if (parent.isArrayPattern() || parent.isRestElement()) return true;
+    if (parent.isAssignmentPattern({ left: node })) return true;
+    return (
+      parent.isObjectProperty({ value: node }) &&
+      parent.parentPath.isObjectPattern()
+    );
+  }
+
+  // `__sandbox__.<name>(...args)`, a runtime check (see sandbox.js)
+  function sandboxCall(name, args) {
+    const callee = t.memberExpression(
+      t.identifier("__sandbox__"),
+      t.identifier(name),
+    );
+    isVisited(callee);
+    return t.callExpression(callee, args);
+  }
+
   function handleMemberExpression(path, state, isOptional) {
-    const { node, scope } = path;
+    const { node } = path;
     if (isVisited(node)) return;
     const originalProperty = node.property;
     const makeMember = isOptional
@@ -253,24 +218,24 @@ function ScopeTransformer({ types: t, template }) {
       return methods === null || methods.has(node.property.name);
     })();
 
-    const obj =
+    const isWrite = isWriteTarget(path);
+    const object =
       node.object.name &&
       !isReact(node.object) &&
       !isAllowedGlobalAccess &&
-      !scope.hasBinding(node.object.name)
+      !isBound(path, node.object.name)
         ? makeMember(ctx, node.object, false)
         : node.object;
+    // the built-ins are shared with the application: no changes
+    const obj = isWrite ? sandboxCall("checkWrite", [object]) : object;
 
     const name =
-      t.isTemplateLiteral(node.property) &&
-      node.property.quasis.length === 1
+      t.isTemplateLiteral(node.property) && node.property.quasis.length === 1
         ? node.property.quasis[0].value.raw
         : node.property.name || node.property.value;
 
     if (blockedProps.has(name)) {
-      throw path.buildCodeFrameError(
-        `Access to '${name}' is not allowed.`
-      );
+      throw path.buildCodeFrameError(`Access to '${name}' is not allowed.`);
     }
 
     if (node.computed) {
@@ -279,9 +244,6 @@ function ScopeTransformer({ types: t, template }) {
       ]);
     }
 
-    const isCreateElement = () =>
-      node.loc &&
-      ["createElement", "cloneElement"].includes(name);
     const isConstructor = () => name === "constructor";
     const isStaticComputedProperty =
       t.isStringLiteral(originalProperty) ||
@@ -290,13 +252,13 @@ function ScopeTransformer({ types: t, template }) {
       t.isNullLiteral(originalProperty) ||
       (t.isTemplateLiteral(originalProperty) &&
         originalProperty.expressions.length === 0);
-    const isDynamicComputedProperty = node.computed && !isStaticComputedProperty;
+    const isDynamicComputedProperty =
+      node.computed && !isStaticComputedProperty;
 
-    // don't allow access to 'constructor' and `React.createElement` methods
+    // check the values reached through dynamic keys
     if (
-      !t.isAssignmentExpression(path.container) &&
+      !isWrite &&
       (isConstructor() ||
-        isCreateElement() ||
         (t.isTemplateLiteral(originalProperty) &&
           originalProperty.expressions.length) ||
         isDynamicComputedProperty)
@@ -327,17 +289,16 @@ function ScopeTransformer({ types: t, template }) {
       Program: {
         enter(path, state) {
           ctx = state.file.scope.generateUidIdentifier("ctx");
-          usingSanitize = false;
         },
 
         exit(path, state) {
           if (isVisited(this)) return;
           const { body } = path.node;
-          const params = [ctx, t.identifier("React")];
-
-          if (usingSanitize) {
-            params.push(usingSanitize);
-          }
+          const params = [
+            ctx,
+            t.identifier("React"),
+            t.identifier("__sandbox__"),
+          ];
 
           let lastIndex = -1;
           for (let i = body.length - 1; i >= 0; i--) {
@@ -360,15 +321,15 @@ function ScopeTransformer({ types: t, template }) {
                   params,
                   t.blockStatement(body, [
                     t.directive(t.directiveLiteral("use strict")),
-                  ])
-                )
+                  ]),
+                ),
               ),
-            ])
+            ]),
           );
         },
       },
       Identifier(path) {
-        const { node, parent, scope } = path;
+        const { node, parent } = path;
         if (!node.loc) return;
         if (
           blockedList.includes(node.name) &&
@@ -386,7 +347,7 @@ function ScopeTransformer({ types: t, template }) {
             (methods === null || methods.has(parent.property.name));
           if (!isAllowedAccess) {
             throw path.buildCodeFrameError(
-              `Access to '${node.name}' is not allowed.`
+              `Access to '${node.name}' is not allowed.`,
             );
           }
         }
@@ -405,12 +366,31 @@ function ScopeTransformer({ types: t, template }) {
         if (t.isObjectProperty(parent) && parent.key === node) return;
         if (t.isMemberExpression(parent) && !parent.computed) return;
         if (t.isOptionalMemberExpression(parent) && !parent.computed) return;
-        if (scope.hasBinding(node.name)) return;
+        if (isDeclaration(path)) return;
+        const resolved = resolve(path, node.name);
+        if (resolved === "global" && isWriteTarget(path)) {
+          throw path.buildCodeFrameError(
+            `Assigning to '${node.name}' is not allowed.`,
+          );
+        }
+        if (resolved) return;
 
+        if (t.isPrivateName(parent)) return;
+        // Names of members and labels, but not the values of class fields
         if (
-          t.isPrivateName(parent) ||
-          t.isClassProperty(parent) ||
-          t.isClassMethod(parent)
+          (t.isClassProperty(parent) ||
+            t.isClassMethod(parent) ||
+            t.isObjectMethod(parent)) &&
+          parent.key === node &&
+          !parent.computed
+        ) {
+          return;
+        }
+        if (
+          (t.isLabeledStatement(parent) ||
+            t.isBreakStatement(parent) ||
+            t.isContinueStatement(parent)) &&
+          parent.label === node
         ) {
           return;
         }
@@ -423,6 +403,26 @@ function ScopeTransformer({ types: t, template }) {
       ThisExpression(path) {
         throw path.buildCodeFrameError("Access to 'this' is not allowed.");
       },
+      // `super.valueOf()` is `this`
+      Super(path) {
+        throw path.buildCodeFrameError("Access to 'super' is not allowed.");
+      },
+      // What a template makes with `new` can hold its functions like a plain
+      // object does (the fields of a class): the sandbox wraps these objects
+      // when the application gets them (see `own` in sandbox.js)
+      NewExpression(path) {
+        const { node } = path;
+        if (!node.loc || isVisited(node)) return;
+        path.replaceWith(sandboxCall("own", [node]));
+      },
+      // The fields of a class are defined on what its base class constructs,
+      // which a function can choose: `function Base() { return Array }`
+      Class(path) {
+        const { node } = path;
+        if (node.superClass && !isVisited(node)) {
+          node.superClass = sandboxCall("checkBase", [node.superClass]);
+        }
+      },
       "ImportExpression|Import"(path) {
         throw path.buildCodeFrameError("Dynamic import() is not allowed.");
       },
@@ -433,6 +433,17 @@ function ScopeTransformer({ types: t, template }) {
       },
       ObjectProperty(path, state) {
         const { node } = path;
+        // `{ "__proto__": value }` gives the object a prototype, like the
+        // `__proto__` name, which is blocked
+        if (
+          t.isObjectExpression(path.parent) &&
+          !node.computed &&
+          t.isStringLiteral(node.key, { value: "__proto__" })
+        ) {
+          throw path.buildCodeFrameError(
+            `Access to '__proto__' is not allowed.`,
+          );
+        }
         if (!t.isObjectPattern(path.parent)) return;
         let key;
         if (t.isIdentifier(node.key) && !node.computed) {
@@ -447,46 +458,12 @@ function ScopeTransformer({ types: t, template }) {
           key = node.key.quasis[0].value.raw;
         }
         if (key && blockedProps.has(key)) {
-          throw path.buildCodeFrameError(
-            `Access to '${key}' is not allowed.`
-          );
+          throw path.buildCodeFrameError(`Access to '${key}' is not allowed.`);
         }
         // Wrap dynamic computed keys with runtime validation
         if (node.computed && !key) {
-          node.key = t.callExpression(validateProperty(state.file), [
-            node.key,
-          ]);
+          node.key = t.callExpression(validateProperty(state.file), [node.key]);
         }
-      },
-      JSXAttribute(path, state) {
-        const { node } = path;
-        const { name, value } = node;
-        if (sanitizeURL.includes(name.name)) {
-          node.value = t.callExpression(validateURL(state.file), [
-            value.expression || value,
-          ]);
-        }
-        if (name.name.startsWith("on")) {
-          node.value = t.jsxExpressionContainer(
-            t.callExpression(trapEvent(state.file), [value.expression])
-          );
-        }
-        if (name.name === "ref") {
-          node.value = t.jsxExpressionContainer(
-            t.callExpression(trapRef(state.file), [value.expression])
-          );
-        }
-        if (name.name === "dangerouslySetInnerHTML") {
-          node.value = t.jsxExpressionContainer(
-            t.callExpression(sanitize(state.file), [value.expression])
-          );
-        }
-      },
-      JSXSpreadAttribute(path, state) {
-        const { node } = path;
-        node.argument = t.callExpression(trapProps(state.file), [
-          node.argument,
-        ]);
       },
       JSXMemberExpression(path, state) {
         const { node } = path;
@@ -512,6 +489,10 @@ function ScopeTransformer({ types: t, template }) {
 function SafeTransformer({ types: t }) {
   return {
     visitor: {
+      // Refused here too (see `ScopeTransformer`): `super?.x` doesn't parse
+      Super(path) {
+        throw path.buildCodeFrameError("Access to 'super' is not allowed.");
+      },
       "OptionalCallExpression|OptionalMemberExpression"(path) {
         // don't transform optional chaining
         path.skip();
@@ -553,7 +534,8 @@ const defaultOptions = {
         exclude: ["proposal-optional-chaining"],
       },
     ],
-    "react",
+    // JSX creates elements with the checked `h` (see sandbox.js)
+    ["react", { pragma: "__sandbox__.h" }],
   ],
   plugins: ["ScopeTransformer"],
 };
@@ -562,7 +544,7 @@ export function parse(text, options = {}) {
   const opts = Object.assign({}, defaultOptions, options);
   const code = Babel.transform(text, opts).code;
   const func = new Function(`return ${code}`)();
-  const res = (context) => func(context, React, sanitize);
+  const res = (context) => func(context, sandbox.React, sandbox);
 
   // store source and transform code for debug
   res.source = text;

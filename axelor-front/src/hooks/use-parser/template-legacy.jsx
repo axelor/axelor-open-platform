@@ -1,4 +1,3 @@
-import get from "lodash/get";
 import isEmpty from "lodash/isEmpty";
 import { parseFragment } from "parse5";
 import React from "react";
@@ -10,6 +9,7 @@ import {
   HTML_ATTRIBUTES,
   HTML_REACT_ATTRIBUTES,
 } from "./constants";
+import { checkElement } from "./sandbox";
 import {
   getStyleObject,
   isArray,
@@ -20,20 +20,22 @@ import {
   stringToObject,
 } from "./utils";
 import { LoadingCache } from "@/utils/cache";
+import { safeGet } from "@/utils/objects";
 
 const REACT_COMPONENTS = [];
 const CUSTOM_COMPONENTS = {};
 
 function reactComponent(element, _props = {}, _component, context, ref) {
   const { tagName } = element;
-  const props = Object.assign({}, _props);
   const compName = _component || tagName.toLowerCase();
   const CustomComponent = context?.$component(compName);
 
+  // checked like the elements of React templates (see sandbox.js)
+  const [type, props] = checkElement(CustomComponent ?? compName, _props);
   if (CustomComponent) {
     return <CustomComponent ref={ref} {...props} />;
   }
-  return React.createElement(compName, props);
+  return React.createElement(type, props);
 }
 
 function evaluateObject(val) {
@@ -49,7 +51,7 @@ function evaluateObject(val) {
       // isArray
       if (varStr.startsWith("[") && varStr.endsWith("]")) {
         const varName = varStr.slice(1, -1);
-        const varValue = get(context, varName);
+        const varValue = safeGet(context, varName);
         return classes[varValue];
       }
       return "";
@@ -101,7 +103,7 @@ export const ATTR_EVALUATOR = {
   },
   [ATTRIBUTES.bind]: (val) => {
     return (context) => {
-      const value = get(context, val);
+      const value = safeGet(context, val);
       return value;
     };
   },
@@ -248,7 +250,7 @@ function process(root) {
                 result(
                   e,
                   props[ATTRIBUTES.actionContext] &&
-                    get(context, props[ATTRIBUTES.actionContext]),
+                    safeGet(context, props[ATTRIBUTES.actionContext]),
                 );
               };
             } else if (attr === ATTRIBUTES.bind) {
@@ -324,7 +326,7 @@ function process(root) {
       if (objectLoop) {
         const [, itemKey, itemValue, objKey] = objectLoop;
         const List = function List({ context }) {
-          const obj = get(context, objKey) || {};
+          const obj = safeGet(context, objKey) || {};
           return (
             <React.Fragment>
               {Object.keys(obj).map((key, i) => (
@@ -350,7 +352,7 @@ function process(root) {
         /([^\s]+)\s+in\s+([^\s]+)(\s+track\s+by\s+([^\s]+))?/,
       );
       const List = function List({ context }) {
-        const data = get(context, itemsKey) || [];
+        const data = safeGet(context, itemsKey) || [];
         return (
           <React.Fragment>
             {data.map((item, i) => (

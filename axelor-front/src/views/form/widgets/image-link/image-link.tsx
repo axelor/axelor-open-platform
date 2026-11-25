@@ -2,11 +2,11 @@ import { useEffect, useId, useState } from "react";
 import { useAtomValue } from "jotai";
 import { Box } from "@axelor/ui";
 
-import { parseAngularExp } from "@/hooks/use-parser/utils";
 import { useFormScope } from "../../builder/scope";
 import { FieldControl, FieldProps } from "../../builder";
 import { String } from "../string";
 import { makeImageURL } from "../image/utils";
+import { interpolate } from "./utils";
 import styles from "./image-link.module.scss";
 
 function Image({
@@ -23,8 +23,7 @@ function Image({
   useEffect(() => {
     if (value?.includes("{{")) {
       return recordHandler.subscribe((record) => {
-        const src = parseAngularExp(value)(record);
-        setSrc(src);
+        setSrc(interpolate(value, record));
       });
     } else {
       setSrc(value || "");
