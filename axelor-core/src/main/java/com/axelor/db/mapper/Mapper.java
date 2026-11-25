@@ -18,6 +18,7 @@ import java.beans.IntrospectionException;
 import java.beans.Introspector;
 import java.beans.PropertyDescriptor;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -65,7 +66,7 @@ public class Mapper {
   private Map<String, Class<?>> types = new HashMap<>();
   private Map<String, Property> fields = new HashMap<>();
 
-  private Map<String, Set<String>> computeDependencies;
+  private volatile Map<String, Set<String>> computeDependencies;
 
   private Set<Property> sequenceFields = new HashSet<>();
 
@@ -278,25 +279,37 @@ public class Mapper {
    */
   public Set<String> getComputeDependencies(Property property) {
     Objects.requireNonNull(property);
-    if (computeDependencies == null) {
-      computeDependencies = findComputeDependencies();
+    return getAllComputeDependencies().getOrDefault(property.getName(), Collections.emptySet());
+  }
+
+  /**
+   * Get the fields accessed by the compute methods of this class, including the inherited ones.
+   *
+   * <p>The map is shared by concurrent requests, so it is built once and never modified. Building
+   * it more than once in a race is harmless, as it always gives the same result.
+   */
+  private Map<String, Set<String>> getAllComputeDependencies() {
+    Map<String, Set<String>> dependencies = computeDependencies;
+    if (dependencies == null) {
+      final Map<String, Set<String>> all = new HashMap<>();
+      // Compute methods of this class take precedence over the ones they override
+      Optional.ofNullable(beanClass.getSuperclass())
+          .map(Mapper::of)
+          .map(Mapper::getAllComputeDependencies)
+          .ifPresent(all::putAll);
+      all.putAll(findComputeDependencies());
+      computeDependencies = dependencies = Map.copyOf(all);
     }
-    return computeDependencies.computeIfAbsent(
-        property.getName(),
-        key ->
-            Optional.ofNullable(beanClass.getSuperclass())
-                .map(Mapper::of)
-                .map(mapper -> mapper.getComputeDependencies(property))
-                .orElse(Collections.emptySet()));
+    return dependencies;
   }
 
   private Map<String, Set<String>> findComputeDependencies() {
     final String className = beanClass.getName().replace('.', '/');
     final ClassReader reader;
-    try {
-      reader = new ClassReader(ResourceUtils.getResourceStream(className + ".class"));
+    try (InputStream stream = ResourceUtils.getResourceStream(className + ".class")) {
+      reader = new ClassReader(stream);
     } catch (IOException e) {
-      return new HashMap<>();
+      return Map.of();
     }
 
     final ClassNode node = new ClassNode();
@@ -318,7 +331,7 @@ public class Mapper {
                             .map(FieldInsnNode.class::cast)
                             .filter(n -> !n.name.equals(methods.get(m.name)))
                             .map(n -> n.name)
-                            .collect(Collectors.toSet())));
+                            .collect(Collectors.toUnmodifiableSet())));
   }
 
   /**
