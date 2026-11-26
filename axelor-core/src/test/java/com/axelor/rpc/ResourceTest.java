@@ -358,4 +358,42 @@ public class ResourceTest extends RpcTest {
     }
     assertEquals("twice", contactField(own, "phone"));
   }
+
+  @Test
+  public void testSearchWithUnconditionalAndConditionalReadPermissions() {
+    // can read every contact, and also the ones named "search-own" through a condition
+    User user =
+        JPA.callInTransaction(
+            () -> {
+              Permission all = new Permission("test.search.read.all");
+              all.setObject(Contact.class.getName());
+              all.setCanRead(true);
+
+              Permission own = new Permission("test.search.read.own");
+              own.setObject(Contact.class.getName());
+              own.setCanRead(true);
+              own.setCondition("self.lastName = 'search-own'");
+
+              User u = new User("search-user", "Search user");
+              u.setPassword("search-user");
+              u.addPermission(all);
+              u.addPermission(own);
+              return users.save(u);
+            });
+    Long own = JPA.callInTransaction(() -> JPA.save(new Contact("Search", "search-own")).getId());
+    Long other =
+        JPA.callInTransaction(() -> JPA.save(new Contact("Search", "search-other")).getId());
+
+    Request req = new Request();
+    req.setData(new HashMap<>(Map.of("_domain", "self.id IN (%d, %d)".formatted(own, other))));
+    req.setFields(List.of("lastName"));
+
+    AuthUtils.setCurrentUser(user);
+    try {
+      Response res = resource.search(req);
+      assertEquals(2, ((List<?>) res.getData()).size());
+    } finally {
+      AuthUtils.removeCurrentUser();
+    }
+  }
 }

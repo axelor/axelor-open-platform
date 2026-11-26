@@ -78,13 +78,8 @@ class AuthSecurity implements JpaSecurity, Provider<JpaSecurity> {
     return user;
   }
 
-  private Condition getCondition(User user, Permission permission, AccessType accessType) {
-    final String condition = permission.getCondition();
-    final String params = permission.getConditionParams();
-    if (StringUtils.isBlank(condition)) {
-      return null;
-    }
-    return new Condition(user, condition, params);
+  private static boolean isUnconditional(Permission permission) {
+    return StringUtils.isBlank(permission.getCondition());
   }
 
   @Override
@@ -119,34 +114,30 @@ class AuthSecurity implements JpaSecurity, Provider<JpaSecurity> {
       return null;
     }
 
-    final List<Filter> filters = new ArrayList<>();
     final Set<Permission> permissions = authResolver.resolve(user, model.getName(), type);
     if (permissions.isEmpty()) {
       return null;
     }
 
+    final Filter idFilter =
+        ids != null && ids.length > 0 && ids[0] != null
+            ? Filter.in("id", Arrays.asList(ids))
+            : null;
+
+    // permissions are combined with OR: one without condition grants every record
+    if (permissions.stream().anyMatch(AuthSecurity::isUnconditional)) {
+      return idFilter;
+    }
+
+    final List<Filter> conditions = new ArrayList<>();
     for (Permission permission : permissions) {
-      Condition condition = this.getCondition(user, permission, type);
-      if (condition != null) {
-        filters.add(condition.getFilter());
-      }
+      conditions.add(
+          new Condition(user, permission.getCondition(), permission.getConditionParams())
+              .getFilter());
     }
 
-    if (filters.isEmpty() && ids.length == 0) {
-      return null;
-    }
-
-    Filter left = filters.isEmpty() ? null : Filter.or(filters);
-    Filter right = null;
-
-    if (ids != null && ids.length > 0 && ids[0] != null) {
-      right = Filter.in("id", Arrays.asList(ids));
-    }
-
-    if (right == null) return left;
-    if (left == null) return right;
-
-    return Filter.and(left, right);
+    final Filter filter = Filter.or(conditions);
+    return idFilter == null ? filter : Filter.and(filter, idFilter);
   }
 
   @Override
@@ -163,8 +154,7 @@ class AuthSecurity implements JpaSecurity, Provider<JpaSecurity> {
 
     // check whether non-conditional permissions are granted
     for (Permission permission : permissions) {
-      if (StringUtils.isBlank(permission.getCondition())
-          && authResolver.hasAccess(permission, type)) {
+      if (isUnconditional(permission) && authResolver.hasAccess(permission, type)) {
         return true;
       }
     }

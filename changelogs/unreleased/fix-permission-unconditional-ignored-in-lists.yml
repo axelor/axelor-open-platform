@@ -1,0 +1,10 @@
+---
+title: Fix grids and searches ignoring a permission without condition next to a conditional one
+type: fix
+description: |
+  When a user had both a permission without condition and a conditional permission granting the
+  same access on a model, grids, searches, exports and other lists only showed the records matching
+  the condition, while any record could be opened.
+
+  Permissions are combined with OR, so a permission without condition grants every record: lists now
+  show them all. To restrict access with a condition, remove the permission without condition.

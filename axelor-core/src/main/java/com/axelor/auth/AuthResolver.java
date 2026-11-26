@@ -47,9 +47,9 @@ final class AuthResolver {
   /**
    * Filter the given set of permissions for the given object with the required access type. <br>
    *
-   * <p>It first tries to find exact match for the given object else it tries to find wild card (by
-   * package name). The permissions on objects without condition gets preference over wild card
-   * permissions.
+   * <p>It keeps the permissions granting the access type on the object, by its exact name or by the
+   * wild card of its package (e.g. {@code com.axelor.sale.db.*} for {@code
+   * com.axelor.sale.db.Order}). Neither has priority over the other.
    *
    * @param permissions set of permissions to filter
    * @param object object name for which to check the permission
@@ -82,13 +82,11 @@ final class AuthResolver {
   }
 
   /**
-   * Get the set of {@link Permission} for the given type on the object. <br>
-   * <br>
-   * The permission resolution is done in following way: <br>
-   * <br>
-   * Check the permissions directly assigned to the user, else check permissions assigned to the
-   * user's roles, else check the permissions assigned directly to the user group, else check the
-   * permissions assigned to the group's roles.
+   * Get the set of {@link Permission} for the given type on the object.
+   *
+   * <p>The permissions assigned to the user, to the user's roles, to the user's group and to the
+   * group's roles are all collected, with no priority between them: they are combined with OR, so
+   * any of them granting the access type grants it.
    *
    * @param user the user to authorize
    * @param object the object name (class or package name)

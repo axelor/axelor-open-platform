@@ -7,6 +7,7 @@ package com.axelor.auth;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,9 +20,11 @@ import com.axelor.auth.db.User;
 import com.axelor.auth.db.repo.UserRepository;
 import com.axelor.db.JPA;
 import com.axelor.db.JpaSecurity.AccessType;
+import com.axelor.rpc.filter.Filter;
 import com.google.inject.persist.Transactional;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
+import java.util.List;
 import org.apache.shiro.authc.IncorrectCredentialsException;
 import org.apache.shiro.authc.SimpleAuthenticationInfo;
 import org.apache.shiro.authc.UsernamePasswordToken;
@@ -30,6 +33,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 public class AuthTest extends JpaTest {
+
+  private static final String USER_MODEL = User.class.getName();
+  private static final String AUTH_PACKAGE = "com.axelor.auth.db.*";
+  private static final String OWN = "self.code = ?";
 
   @Inject private AuthService authService;
 
@@ -312,5 +319,96 @@ public class AuthTest extends JpaTest {
     assertThrows(IncorrectCredentialsException.class, () -> login("nopass", ""));
     assertThrows(IncorrectCredentialsException.class, () -> login("nopass", null));
     assertThrows(IncorrectCredentialsException.class, () -> login("nopass", "secret"));
+  }
+
+  private static Permission readUsers(String name, String object, String condition) {
+    Permission permission = new Permission(name);
+    permission.setObject(object);
+    permission.setCanRead(true);
+    permission.setCondition(condition);
+    if (OWN.equals(condition)) {
+      permission.setConditionParams("__user__.code");
+    }
+    return permission;
+  }
+
+  /** Creates a user with the given permissions, on the user and on a role of the user's group. */
+  private User userWith(String code, List<Permission> onUser, List<Permission> onGroupRole) {
+    return JPA.callInTransaction(
+        () -> {
+          User user = new User(code, code);
+          user.setPassword(code);
+          onUser.forEach(permission -> user.addPermission(JPA.save(permission)));
+          if (!onGroupRole.isEmpty()) {
+            Role role = new Role(code + ".role");
+            onGroupRole.forEach(permission -> role.addPermission(JPA.save(permission)));
+            Group group = new Group(code, code);
+            group.addRole(JPA.save(role));
+            user.setGroup(JPA.save(group));
+          }
+          return users.save(user);
+        });
+  }
+
+  private Filter readFilterAs(User user, Long... ids) {
+    AuthUtils.setCurrentUser(user);
+    try {
+      return authSecurity.getFilter(AccessType.READ, User.class, ids);
+    } finally {
+      AuthUtils.removeCurrentUser();
+    }
+  }
+
+  @Test
+  public void testFilterWithUnconditionalPermission() {
+    Long admin = users.findByCode("admin").getId();
+
+    List<User> usersWithUnconditional =
+        List.of(
+            // conditional on the user, unconditional on a role of the group
+            userWith(
+                "filter-levels",
+                List.of(readUsers("filter.levels.own", USER_MODEL, OWN)),
+                List.of(readUsers("filter.levels.all", USER_MODEL, null))),
+            // conditional on the model, unconditional on its package
+            userWith(
+                "filter-wildcard",
+                List.of(
+                    readUsers("filter.wildcard.own", USER_MODEL, OWN),
+                    readUsers("filter.wildcard.all", AUTH_PACKAGE, null)),
+                List.of()),
+            // unconditional on the model, conditional on its package
+            userWith(
+                "filter-wildcard-own",
+                List.of(
+                    readUsers("filter.wildcard-own.all", USER_MODEL, null),
+                    readUsers("filter.wildcard-own.own", AUTH_PACKAGE, OWN)),
+                List.of()),
+            // a blank condition is no condition
+            userWith(
+                "filter-blank",
+                List.of(
+                    readUsers("filter.blank.own", USER_MODEL, OWN),
+                    readUsers("filter.blank.all", USER_MODEL, " ")),
+                List.of()));
+
+    for (User user : usersWithUnconditional) {
+      // permissions are combined with OR: the one without condition grants every record
+      assertNull(readFilterAs(user), user.getCode());
+      assertEquals(1, readFilterAs(user, admin).build(User.class).count(), user.getCode());
+    }
+  }
+
+  @Test
+  public void testFilterWithConditionalPermissionsOnly() {
+    Long admin = users.findByCode("admin").getId();
+    User user =
+        userWith("filter-own", List.of(readUsers("filter.own", USER_MODEL, OWN)), List.of());
+
+    Filter filter = readFilterAs(user);
+    assertNotNull(filter);
+    assertEquals(1, filter.build(User.class).count());
+    assertEquals(user.getId(), filter.build(User.class).fetchOne().getId());
+    assertEquals(0, readFilterAs(user, admin).build(User.class).count());
   }
 }
