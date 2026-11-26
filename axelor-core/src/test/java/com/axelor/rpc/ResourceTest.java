@@ -13,6 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.axelor.TestingHelpers;
+import com.axelor.auth.AuthUtils;
+import com.axelor.auth.db.Permission;
 import com.axelor.auth.db.User;
 import com.axelor.auth.db.repo.UserRepository;
 import com.axelor.db.JPA;
@@ -147,6 +149,40 @@ public class ResourceTest extends RpcTest {
 
     assertSame(c, c.getAddresses().getFirst().getContact());
     assertSame(n, n.getAddresses().getFirst().getContact());
+  }
+
+  @Test
+  public void testCopyRequiresReadPermission() {
+    // may create any contact, but only read the ones named "copy-readable"
+    User user =
+        JPA.callInTransaction(
+            () -> {
+              Permission read = new Permission("test.copy.read.readable");
+              read.setObject(Contact.class.getName());
+              read.setCanRead(true);
+              read.setCondition("self.lastName = 'copy-readable'");
+
+              Permission create = new Permission("test.copy.create.all");
+              create.setObject(Contact.class.getName());
+              create.setCanCreate(true);
+
+              User u = new User("copy-user", "Copy user");
+              u.setPassword("copy-user");
+              u.addPermission(read);
+              u.addPermission(create);
+              return users.save(u);
+            });
+    Long readable =
+        JPA.callInTransaction(() -> JPA.save(new Contact("Copy", "copy-readable")).getId());
+    Long hidden = JPA.callInTransaction(() -> JPA.save(new Contact("Copy", "copy-hidden")).getId());
+
+    AuthUtils.setCurrentUser(user);
+    try {
+      assertEquals(Response.STATUS_SUCCESS, resource.copy(readable).getStatus());
+      assertThrows(UnauthorizedException.class, () -> resource.copy(hidden));
+    } finally {
+      AuthUtils.removeCurrentUser();
+    }
   }
 
   private static Request massUpdateRequest(Long id, String key, Object value) {

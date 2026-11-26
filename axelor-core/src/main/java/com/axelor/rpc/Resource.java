@@ -1709,6 +1709,7 @@ public class Resource<T extends Model> {
 
   @SuppressWarnings("all")
   public Response copy(long id) {
+    security.get().check(JpaSecurity.CAN_READ, model, id);
     security.get().check(JpaSecurity.CAN_CREATE, model, id);
 
     if (MFA.class.isAssignableFrom(model) || UserToken.class.isAssignableFrom(model)) {
