@@ -1,0 +1,10 @@
+---
+title: Fix a permission with an empty condition being ignored next to a conditional permission
+type: fix
+description: |
+  A permission whose condition was empty was not considered unconditional. When the user also had a
+  conditional permission granting the same access on the model, only the records matching that
+  condition could be opened, saved or deleted, as if the permission with the empty condition didn't
+  exist.
+
+  An empty condition now means no condition, like a missing one.

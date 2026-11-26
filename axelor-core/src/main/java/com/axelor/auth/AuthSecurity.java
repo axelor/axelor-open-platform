@@ -81,7 +81,7 @@ class AuthSecurity implements JpaSecurity, Provider<JpaSecurity> {
   private Condition getCondition(User user, Permission permission, AccessType accessType) {
     final String condition = permission.getCondition();
     final String params = permission.getConditionParams();
-    if (condition == null || "".equals(condition.trim())) {
+    if (StringUtils.isBlank(condition)) {
       return null;
     }
     return new Condition(user, condition, params);
@@ -163,7 +163,8 @@ class AuthSecurity implements JpaSecurity, Provider<JpaSecurity> {
 
     // check whether non-conditional permissions are granted
     for (Permission permission : permissions) {
-      if (permission.getCondition() == null && authResolver.hasAccess(permission, type)) {
+      if (StringUtils.isBlank(permission.getCondition())
+          && authResolver.hasAccess(permission, type)) {
         return true;
       }
     }
