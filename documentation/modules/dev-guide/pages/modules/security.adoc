@@ -35,102 +35,189 @@ The User object has various properties, most important of them are:
 * `blocked` - whether the user is blocked
 * `activateOn` - the time from when access should be activated
 * `expiresOn` - the time from when access should expire
-* `groups` - the groups assigned to the user
+* `group` - the group of the user
 * `roles` - the roles assigned to the user
 * `permissions` - explicit permissions granted to the user
 
-The `groups`, `roles`, and `permissions` are associated with authorization which
-we will see in next section.
+The `group`, `roles`, and `permissions` are associated with authorization which we will see in next section.
 
 == Authorization
 
-Authorization, also called access control, is the process of determining access
-rights to resources in an application.
+Authorization decides what each user can see and do with the data of the application: which objects (sale orders,
+customers, products…) they can access, and which records of these objects. It is configured with permissions, from
+menu:Administration[User Management].
 
-Authorization is a critical element of any application, but it can quickly
-become very complex. Based on the simplicity of {shiro}, the {page-component-title} provides
-very simple yet powerful way to define authorization rules.
+IMPORTANT: The special user `admin` and the members of the group `admins` have full access to all the data. No
+permission is checked for them.
 
-IMPORTANT: Special user `admin` and members of group `admins` have
-full access to all the resources.
+Permissions follow a _deny all, grant selectively_ approach: a user has no access to an object until a permission
+grants it. Permissions only grant access. They never take away an access that another permission grants.
 
-*Features*
+NOTE: Permissions control access to data. Which menus a user sees is configured separately, by assigning menus to
+groups and roles.
 
-* Role based permissions
-* Permission defines single access rule (finer granularity)
-* Groups are for organizational structure but also supports roles & permissions
-* Deny all, grant selectively (proven most secure as all permissions are denied by default)
-* Package level permission rules
+=== Where permissions are assigned
 
-Authorization has four core elements permissions, roles, groups and users. They
-are represented by corresponding backing domain objects `Permission`, `Role`,
-`Group` and `User` respectively.
+A permission can be assigned in four places:
 
-*Objects*
+* on the user, in the _Permissions_ tab of the user
+* on a role of the user, in the _Roles_ tab of the user
+* on the group of the user, in the _Permissions_ tab of the group
+* on a role of that group, in the _Roles_ tab of the group
 
-* `User` has one `Group`
-* `User` has many `Role`
-* `User` has many `Permission`
-* `Group` has many `Role`
-* `Group` has many `Permission`
-* `Role` has many `Permission`
+A user belongs to one group at most and can have any number of roles. Groups and roles can hold several permissions,
+and a permission can be shared by several users, groups and roles.
 
-The relationship between the authorization objects allows to achieve finer level
-of granularity on access control.
+All the permissions found in these four places apply together. There is no order or priority between them: a permission
+on the user doesn't replace the permissions of their group or of their roles, and the other way around.
 
-*Permission*
+=== Permission settings
 
-The permission object defines the access rule. It has the following properties:
+Permissions are managed from menu:Administration[User Management > Permissions], or directly from the users, groups and
+roles they are assigned to. A permission has the following settings.
 
-* `name` - permission name
-* `object` - the object name (class name or wild card package name)
-* `canRead` - whether to grant read permission
-* `canWrite` - whether to grant update permission
-* `canCreate` - whether to grant create permission
-* `canRemove` - whether to grant delete permission
-* `canExport` - whether to grant export data permission
-* `condition` - permission condition (JPQL where clause with positional parameters)
-* `conditionParams` - comma-separated list of condition params (evaluates against current context)
+Name:: A unique name, for example `perm.sale.read.all`.
 
-The `condition` is optional and the boolean flags are grant only, that is, `false`
-value doesn't mean deny.
+Object:: The object the permission applies to, given by its full name: its package followed by its name, as listed in
+menu:Administration[Model Management > Models]. For example `com.axelor.sale.db.Order` for sale orders.
++
+To apply the permission to all the objects of a package at once, write the package name followed by `.*`, for example
+`com.axelor.sale.db.*`.
 
-Some permission examples (pseudocode):
+Allow:: The accesses the permission grants: *Read*, *Write*, *Create*, *Remove*, *Import* and *Export*
+(see <<permission-accesses>>). An unchecked access is simply not granted by this permission: it doesn't deny an access
+granted by another permission.
+
+Condition and Params:: Optional. They limit the records the permission applies to (see <<permission-conditions>>).
+
+When writing the object:
+
+* The name must match exactly, including uppercase and lowercase letters. A short name such as `Order` doesn't match
+  any object.
+* A package followed by `.*` only covers the objects directly in that package: `com.axelor.sale.*` doesn't cover
+  `com.axelor.sale.db.Order`.
+* `*` alone doesn't match any object.
+* A permission on an object and a permission on its package both apply, with no priority between them.
+
+[#permission-accesses]
+=== Accesses
+
+Each access is independent: one access doesn't include another. For example, *Write* doesn't include *Read*. In
+practice, users also need *Read* to list and open the records they work on.
+
+[cols="1,4"]
+|===
+| Access | Allows
+
+| Read
+| Listing records (in views, searches, the global search and the selection lists of relational fields) and opening them.
+
+| Write
+| Saving changes to existing records, including with a mass update.
+
+| Create
+| Creating records, including by duplicating a record.
+
+| Remove
+| Deleting records.
+
+| Export
+| Exporting records, together with *Read*.
+
+| Import
+| Not checked by the platform itself. Modules can check it for their own import features.
+|===
+
+[#permission-conditions]
+=== Conditions
+
+Without a condition, a permission grants its accesses on all the records of the object. With a condition, it grants
+them only on the records that match the condition.
+
+The condition is a filter written like a view domain: `self` is the record, followed by the name of one of its fields,
+and each `?` stands for a value given in *Params*. For example, with:
+
+* Condition: `self.createdBy = ?`
+* Params: `__user__`
+
+the permission applies to the records created by the current user.
+
+*Params* is a comma-separated list of values, one for each `?` of the condition, in the same order. A value can be:
+
+* `__user__`: the current user
+* a field of the current user, for example `__user__.code` for their login name
+* `__date__`: today's date
+* a fixed value between quotes, for example `'draft'`
+
+Fixed values can also be written directly in the condition, without params, for example `self.status = 'draft'`.
+
+Good to know:
+
+* The values are computed each time an access is checked: `__date__` is always the current date.
+* A value can't contain a comma, as commas separate the values.
+* Write each placeholder as a plain `?`. Numbered placeholders such as `?1` don't work.
+* An empty condition, or one made of spaces only, is the same as no condition.
+* If a condition is invalid, for example because of a misspelled field name, the users relying on it get an error when
+they access the object, until the condition is fixed.
+
+=== How permissions combine
+
+For a given user, object and access, for example reading sale orders:
+
+. All the permissions of the user, of their roles, of their group and of the group's roles are collected, whether they
+  name the object itself or its package. Only those granting the access are kept.
+. If none is left, the access is denied.
+. If at least one of them has no condition, the access is granted on all the records.
+. Otherwise, the access is granted on the records matching at least one of the conditions.
+
+In other words, a condition only limits the permission it is set on. It never limits what another permission grants. To
+restrict an access with a condition, this access must not also be granted without condition anywhere else: on the user,
+on their roles, on their group or on the group's roles, including through a permission on the whole package.
+
+=== Example
 
 -----
-name: perm.sale.read.all
-object: com.axelor.sale.db.*
-canRead: true
+Name: perm.sale.read.all
+Object: com.axelor.sale.db.*
+Allow: Read
 -----
 
 -----
-name: perm.sale.create.all
-object: com.axelor.sale.db.*
-canCreate: true
+Name: perm.sale.create.all
+Object: com.axelor.sale.db.*
+Allow: Create
 -----
 
 -----
-name: perm.sale.self
-object: com.axelor.sale.db.Order
-canRead: true
-canWrite: true
-canRemove: true
-canExport: true
-condition: self.createdBy = ?
-conditionParams: __user__
+Name: perm.sale.self
+Object: com.axelor.sale.db.Order
+Allow: Read, Write, Remove, Export
+Condition: self.createdBy = ?
+Params: __user__
 -----
 
-The first rule grants readonly permission to all the objects under `com.axelor.sale.db` package.
-The second rule grants create permission to all the objects under `com.axelor.sale.db` package.
-The third rule grants read, write, delete, export permission on `com.axelor.sale.db.Order` to the creator user.
+A user with these three permissions:
 
-The permission resolution is done in this order:
+* reads all the records of all the objects of the `com.axelor.sale.db` package, sale orders included: the first
+  permission has no condition, so the condition of the third one doesn't limit reading;
+* creates records of all these objects;
+* updates and deletes only the sale orders they created;
+* exports sale orders: all the orders they can read, that is all of them, as conditions on *Export* don't limit what is
+  exported.
 
-* check for permissions assigned to the user object
-* check for permissions assigned to the roles of the user
-* check for the permissions assigned to the group of the user
-* check for the permissions assigned to the group's roles
+To let these users read only the sale orders they created, while still reading all the other sale objects, don't grant
+*Read* on the whole package: grant it on each of the other objects instead, and leave *Read* on sale orders to the
+third permission only.
 
+=== What permissions don't cover
+
+* Permissions apply to what users do in the application and through its web services. Processing done by the
+  application itself, such as the business logic of modules or scheduled jobs, isn't limited by them.
+* For users other than administrators, some objects are always limited to the user's own records, whatever the
+  permissions: multi-factor authentication settings and API keys.
+* Access to the fields of an object is configured separately, with field permissions (see <<view-access>>).
+
+[#view-access]
 == View Access
 
 Similar to the object authorization, view access permissions can be used to
