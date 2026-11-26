@@ -19,7 +19,7 @@ public class TestModule extends AbstractModule {
     bind(ObjectMapper.class).toProvider(ObjectMapperProvider.class);
 
     install(
-        new JpaModule("testUnit", true, false)
+        new JpaModule("testUnit")
             .scan("com.axelor.auth.db")
             .scan("com.axelor.meta.db")
             .scan("com.axelor.dms.db")

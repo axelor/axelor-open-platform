@@ -740,35 +740,23 @@ public class DmsService {
   }
 
   private Map<String, DMSFile> findFiles(DMSFile file, String base) {
-    final User user = AuthUtils.getUser();
-
-    if (user == null) {
+    if (AuthUtils.getUser() == null) {
       return Collections.emptyMap();
     }
 
-    String childrenQlString = "self.parent = :parent";
-
-    if (!AuthUtils.isAdmin(user)) {
-      childrenQlString += " AND (self.permissions.user = :user OR self.permissions.group = :group)";
-    }
-
-    return findFiles(file, base, applySecurityFilter(new JPQLFilter(childrenQlString)), user);
+    // Same read rules as the file listing: a child goes in when the user may read it, whether
+    // through a role, a permission or a share.
+    return findFiles(file, base, applySecurityFilter(new JPQLFilter("self.parent = :parent")));
   }
 
-  private Map<String, DMSFile> findFiles(DMSFile dmsFile, String base, Filter filter, User user) {
+  private Map<String, DMSFile> findFiles(DMSFile dmsFile, String base, Filter filter) {
     final Map<String, DMSFile> files = new LinkedHashMap<>();
     if (Boolean.TRUE.equals(dmsFile.getIsDirectory())) {
-      final List<DMSFile> children =
-          filter
-              .build(DMSFile.class)
-              .bind("parent", dmsFile)
-              .bind("user", user)
-              .bind("group", user.getGroup())
-              .fetch();
+      final List<DMSFile> children = filter.build(DMSFile.class).bind("parent", dmsFile).fetch();
       final String path = base + "/" + dmsFile.getFileName();
       files.put(path + "/", null);
       for (DMSFile child : children) {
-        files.putAll(findFiles(child, path, filter, user));
+        files.putAll(findFiles(child, path, filter));
       }
       return files;
     }
