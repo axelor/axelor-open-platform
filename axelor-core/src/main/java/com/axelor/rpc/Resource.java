@@ -120,6 +120,8 @@ public class Resource<T extends Model> {
 
   private static final Pattern NAME_PATTERN = Pattern.compile("[\\w\\.]+");
 
+  private static final int MAX_IN_SIZE = 1000;
+
   private static final Set<String> USER_RESTRICTED_FIELDS =
       Set.of(
           "code",
@@ -1589,7 +1591,27 @@ public class Resource<T extends Model> {
       throw new UnauthorizedException(cause.getMessage(), cause);
     }
 
-    final int total = JPA.callInTransaction(() -> query.update(values, AuthUtils.getUser()));
+    // like save, every updated record must be writable both before and after the update
+    final boolean conditional = security.get().getFilter(JpaSecurity.CAN_WRITE, model) != null;
+
+    final int total =
+        JPA.callInTransaction(
+            () -> {
+              if (!conditional) {
+                return query.update(values, AuthUtils.getUser());
+              }
+              final List<Long> ids = findIds(query);
+              if (ids.isEmpty()) {
+                return 0;
+              }
+              checkWritable(ids);
+              int updated = 0;
+              for (List<Long> chunk : Lists.partition(ids, MAX_IN_SIZE)) {
+                updated += Filter.in("id", chunk).build(model).update(values, AuthUtils.getUser());
+              }
+              checkWritable(ids);
+              return updated;
+            });
     response.setTotal(total);
 
     LOG.debug("Records updated: {}", response.getTotal());
@@ -1599,6 +1621,19 @@ public class Resource<T extends Model> {
     firePostRequestEvent(RequestEvent.MASS_UPDATE, request, response);
 
     return response;
+  }
+
+  private static List<Long> findIds(Query<?> query) {
+    return query.select("id").fetch(0, 0).stream()
+        .map(row -> ((Number) row.get("id")).longValue())
+        .distinct()
+        .toList();
+  }
+
+  private void checkWritable(List<Long> ids) {
+    for (List<Long> chunk : Lists.partition(ids, MAX_IN_SIZE)) {
+      security.get().check(JpaSecurity.CAN_WRITE, model, chunk.toArray(Long[]::new));
+    }
   }
 
   @SuppressWarnings("all")

@@ -186,10 +186,14 @@ public class ResourceTest extends RpcTest {
   }
 
   private static Request massUpdateRequest(Long id, String key, Object value) {
+    return massUpdateRequest("self.id = " + id, key, value);
+  }
+
+  private static Request massUpdateRequest(String domain, String key, Object value) {
     Map<String, Object> values = new HashMap<>();
     values.put(key, value);
     Request req = new Request();
-    req.setData(new HashMap<>(Map.of("_domain", "self.id = " + id)));
+    req.setData(new HashMap<>(Map.of("_domain", domain)));
     req.setRecords(List.of(values));
     return req;
   }
@@ -239,5 +243,119 @@ public class ResourceTest extends RpcTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> userResource.updateMass(massUpdateRequest(id, "self.password", "secret")));
+  }
+
+  /** A user who can read every contact, but write only the ones named "mass-own". */
+  private User massUpdateUser() {
+    return JPA.callInTransaction(
+        () -> {
+          User user = users.findByCode("mass-user");
+          if (user != null) {
+            return user;
+          }
+
+          Permission read = new Permission("test.mass.read.all");
+          read.setObject(Contact.class.getName());
+          read.setCanRead(true);
+
+          Permission write = new Permission("test.mass.write.own");
+          write.setObject(Contact.class.getName());
+          write.setCanWrite(true);
+          write.setCondition("self.lastName = 'mass-own'");
+
+          user = new User("mass-user", "Mass user");
+          user.setPassword("mass-user");
+          user.addPermission(read);
+          user.addPermission(write);
+          return users.save(user);
+        });
+  }
+
+  private static Long newContact(String lastName) {
+    return JPA.callInTransaction(() -> JPA.save(new Contact("Mass", lastName)).getId());
+  }
+
+  private static Object contactField(Long id, String field) {
+    return JPA.em()
+        .createQuery("SELECT self.%s FROM Contact self WHERE self.id = :id".formatted(field))
+        .setParameter("id", id)
+        .getSingleResult();
+  }
+
+  private Response massUpdateAs(User user, List<Long> ids, String key, Object value) {
+    String domain =
+        "self.id IN (%s)".formatted(String.join(", ", ids.stream().map(String::valueOf).toList()));
+    Request req = massUpdateRequest(domain, key, value);
+
+    AuthUtils.setCurrentUser(user);
+    try {
+      return resource.updateMass(req);
+    } finally {
+      AuthUtils.removeCurrentUser();
+    }
+  }
+
+  @Test
+  public void testUpdateMassChecksWritePermissionBefore() {
+    User user = massUpdateUser();
+    Long own = newContact("mass-own");
+    Long other = newContact("mass-other");
+
+    assertThrows(
+        UnauthorizedException.class,
+        () -> massUpdateAs(user, List.of(own, other), "phone", "before"));
+    assertNull(contactField(own, "phone"));
+    assertNull(contactField(other, "phone"));
+  }
+
+  @Test
+  public void testUpdateMassChecksWritePermissionAfter() {
+    User user = massUpdateUser();
+    Long own = newContact("mass-own");
+
+    assertThrows(
+        UnauthorizedException.class,
+        () -> massUpdateAs(user, List.of(own), "lastName", "mass-moved"));
+    assertEquals("mass-own", contactField(own, "lastName"));
+  }
+
+  @Test
+  public void testUpdateMassOnWritableRecords() {
+    User user = massUpdateUser();
+    Long own = newContact("mass-own");
+
+    Response res = massUpdateAs(user, List.of(own), "phone", "writable");
+
+    assertEquals(Response.STATUS_SUCCESS, res.getStatus());
+    assertEquals("writable", contactField(own, "phone"));
+  }
+
+  @Test
+  public void testUpdateMassOnRecordMatchingTwice() {
+    User user = massUpdateUser();
+    Long own =
+        JPA.callInTransaction(
+            () -> {
+              Contact contact = new Contact("Mass", "mass-own");
+              contact.addCircle(JPA.save(new Circle("mass-a", "Mass A")));
+              contact.addCircle(JPA.save(new Circle("mass-b", "Mass B")));
+              return JPA.save(contact).getId();
+            });
+
+    // the record matches through both circles, and the sort keeps both rows
+    Request req =
+        massUpdateRequest(
+            "self.id = %d AND self.circles[].code IN ('mass-a', 'mass-b')".formatted(own),
+            "phone",
+            "twice");
+    req.setSortBy(List.of("circles.code"));
+
+    AuthUtils.setCurrentUser(user);
+    try {
+      assertEquals(Response.STATUS_SUCCESS, resource.updateMass(req).getStatus());
+    } finally {
+      AuthUtils.removeCurrentUser();
+    }
+    assertEquals("twice", contactField(own, "phone"));
   }
 }
