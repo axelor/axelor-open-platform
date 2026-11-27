@@ -162,7 +162,10 @@ function SelectInner<Type, Multiple extends boolean>(
     (text: string) => {
       setInputValue(text);
       if (onInputChange) onInputChange(text);
-      if (isOpenRef.current && fetchOptions) {
+      // Typing in a closed list opens it right after this call: search the
+      // typed text now, and keep `handleOpen` from searching the old one.
+      refs.current.inputValue = text;
+      if (fetchOptions && (text || isOpenRef.current)) {
         loadOptions(text);
       }
     },
