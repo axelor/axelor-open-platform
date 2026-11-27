@@ -46,9 +46,15 @@ public class IdentityResource {
     data.put("requiresMfa", info.requiresMfa());
     data.put("mfaMethods", info.mfaMethods());
 
-    mfaService.processEmailMethod(data, info.mfaMethods(), AuthUtils.getUser().getCode());
+    if (info.requiresMfa()) {
+      mfaService.processEmailMethod(data, info.mfaMethods(), getCurrentUserCode());
+    }
 
     return Response.ok(data).build();
+  }
+
+  String getCurrentUserCode() {
+    return AuthUtils.getUser().getCode();
   }
 
   @POST
