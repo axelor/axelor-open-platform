@@ -42,6 +42,7 @@ import {
   processSaveValues,
   resetFormWidgetsState,
 } from "@/views/form/builder/utils";
+import { executeWithoutQueue } from "@/view-containers/action";
 import { useViewConfirmDirty, useViewTab } from "@/view-containers/views/scope";
 import { useGridExpandableContext, useGridContext } from "./scope";
 import { useSingleClickHandler } from "@/hooks/use-button";
@@ -94,7 +95,8 @@ export function ExpandableFormView({
   onClose?: () => void;
 }) {
   const { readonly, type: parentType } = useGridContext();
-  const { formAtom: parentFormAtom } = useFormScope();
+  const { formAtom: parentFormAtom, actionHandler: parentActionHandler } =
+    useFormScope();
   const { selectAtom: selectStateAtom } = useGridExpandableContext();
   const { id: tabId } = useViewTab();
   const setSelectState = useSetAtom(selectStateAtom);
@@ -474,11 +476,21 @@ export function ExpandableFormView({
             await ds.save(record);
             return;
           }
-          await doSave({
-            callOnSave: false,
-          });
+          // this runs inside an action: the save must not wait for the action
+          // queue (it would wait for itself) nor queue its own actions
+          await executeWithoutQueue(() =>
+            doSave({
+              callOnSave: false,
+              saveFromAction: true,
+            }),
+          );
+          // a row of a collection field is saved with its parent record, as
+          // an editable grid row does
+          if (isCollection) {
+            await parentActionHandler.save();
+          }
         },
-        [ds, doSave],
+        [ds, doSave, isCollection, parentActionHandler],
       ),
     ),
   );

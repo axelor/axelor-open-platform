@@ -1,0 +1,8 @@
+---
+title: Fix save action hanging in an expandable row
+type: fix
+description: |
+  When an action in the form of an expanded grid row ran `save` (for example an action-group with
+  an `action-record` followed by `save`), the save never finished: the row was not saved and the
+  button stayed disabled. The row is now saved, and for a row of a one-to-many field the parent
+  record is saved too, as with an editable grid row.
