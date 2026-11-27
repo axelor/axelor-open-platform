@@ -281,6 +281,7 @@ export const Grid = forwardRef<
           item.widget === "icon"
         ) {
           columnProps.sortable = false;
+          columnProps.groupable = false;
           columnProps.searchable = false;
           columnProps.editable = false;
           columnProps.computed = true;
@@ -303,8 +304,10 @@ export const Grid = forwardRef<
           columnProps.searchable = false;
         }
 
+        // grouping sorts by the group columns, so it needs the same support
         if ((!searchable || isCollection) && !hasClientSideSort) {
           columnProps.sortable = false;
+          columnProps.groupable = false;
         }
 
         // aggregate only supported on number fields
