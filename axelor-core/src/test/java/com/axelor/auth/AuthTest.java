@@ -7,6 +7,7 @@ package com.axelor.auth;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.axelor.JpaTest;
@@ -16,10 +17,14 @@ import com.axelor.auth.db.Permission;
 import com.axelor.auth.db.Role;
 import com.axelor.auth.db.User;
 import com.axelor.auth.db.repo.UserRepository;
+import com.axelor.db.JPA;
 import com.axelor.db.JpaSecurity.AccessType;
 import com.google.inject.persist.Transactional;
 import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
+import org.apache.shiro.authc.IncorrectCredentialsException;
+import org.apache.shiro.authc.SimpleAuthenticationInfo;
+import org.apache.shiro.authc.UsernamePasswordToken;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -246,6 +251,66 @@ public class AuthTest extends JpaTest {
 
     assertNotNull(user2.getCreatedBy());
 
-    authService.match("demo2", user2.getPassword());
+    assertTrue(authService.match("demo2", user2.getPassword()));
+  }
+
+  @Test
+  public void testMatchRejectsEmptyValues() {
+    String hash = authService.encrypt("secret");
+
+    assertTrue(authService.match("secret", hash));
+    assertFalse(authService.match("wrong", hash));
+
+    assertFalse(authService.match("", ""));
+    assertFalse(authService.match(null, null));
+    assertFalse(authService.match("", null));
+    assertFalse(authService.match(null, ""));
+    assertFalse(authService.match("secret", ""));
+    assertFalse(authService.match("secret", null));
+    assertFalse(authService.match("", hash));
+    assertFalse(authService.match(null, hash));
+  }
+
+  @Test
+  public void testAuthMatcherRejectsEmptyCredentials() {
+    var matcher = new AuthRealm.AuthMatcher();
+    String hash = authService.encrypt("secret");
+
+    assertTrue(
+        matcher.doCredentialsMatch(
+            new UsernamePasswordToken("demo", "secret"),
+            new SimpleAuthenticationInfo("demo", hash, "test")));
+
+    assertCredentialsRejected(matcher, "", "");
+    assertCredentialsRejected(matcher, null, null);
+    assertCredentialsRejected(matcher, "", null);
+    assertCredentialsRejected(matcher, null, "");
+    assertCredentialsRejected(matcher, "secret", "");
+    assertCredentialsRejected(matcher, "secret", null);
+    assertCredentialsRejected(matcher, "", hash);
+    assertCredentialsRejected(matcher, null, hash);
+    assertCredentialsRejected(matcher, "wrong", hash);
+  }
+
+  private void assertCredentialsRejected(
+      AuthRealm.AuthMatcher matcher, String password, String saved) {
+    var token = new UsernamePasswordToken("demo", password);
+    var info = new SimpleAuthenticationInfo("demo", saved, "test");
+    assertThrows(
+        IncorrectCredentialsException.class, () -> matcher.doCredentialsMatch(token, info));
+  }
+
+  @Test
+  public void testLoginRejectsEmptyPassword() {
+    JPA.runInTransaction(
+        () -> {
+          User noPassUser = new User("nopass", "NoPass");
+          noPassUser.setPassword(null);
+          users.save(noPassUser);
+        });
+
+    assertThrows(IncorrectCredentialsException.class, () -> login("nopass", ""));
+    assertThrows(IncorrectCredentialsException.class, () -> login("nopass", null));
+    assertThrows(IncorrectCredentialsException.class, () -> login("nopass", "secret"));
   }
 }

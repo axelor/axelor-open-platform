@@ -9,6 +9,7 @@ import com.axelor.auth.pac4j.local.ChangePasswordException;
 import com.axelor.auth.password.AuthPasswordManager;
 import com.axelor.auth.password.policy.InvalidPolicy;
 import com.axelor.auth.password.policy.PolicyDescription;
+import com.axelor.common.StringUtils;
 import com.axelor.inject.Beans;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -109,9 +110,13 @@ public class AuthService {
    *
    * @param plain the plain password text
    * @param saved the saved password text (hashed)
-   * @return true if they match
+   * @return true if they match, false if either value is null or empty
    */
   public boolean match(String plain, String saved) {
+    // Matches Apache Shiro 3.0.2
+    if (StringUtils.isEmpty(saved) || StringUtils.isEmpty(plain)) {
+      return false;
+    }
     return passwordService.passwordsMatch(plain, saved);
   }
 

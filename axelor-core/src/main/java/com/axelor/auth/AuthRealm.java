@@ -41,11 +41,15 @@ public class AuthRealm extends AuthorizingRealm {
         plain = new String(chars);
       }
 
-      if (service.match((String) plain, (String) saved) || super.doCredentialsMatch(token, info)) {
+      if (plain instanceof String plainStr
+          && saved instanceof String savedStr
+          && service.match(plainStr, savedStr)) {
         return true;
       }
 
-      log.error("Password authentication failed for user: {}", token.getPrincipal());
+      log.error(
+          "Password authentication failed for user: {}",
+          token != null ? token.getPrincipal() : null);
       throw new IncorrectCredentialsException(INCORRECT_CREDENTIALS);
     }
   }
