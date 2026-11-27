@@ -214,6 +214,7 @@ function SelectInner<Type, Multiple extends boolean>(
             <em>{i18n.get("No results found")}</em>
           </Box>
         ),
+        disabled: true,
       });
     }
 
