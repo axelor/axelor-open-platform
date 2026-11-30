@@ -1,0 +1,12 @@
+---
+title: Fix Enter not selecting the suggestion matching the typed text in relational fields
+type: fix
+description: |
+  In relational fields with suggestions (Tags, many-to-one...), the suggestion matching the typed
+  text was often shown without being highlighted, so Enter did nothing. For example, after adding a
+  tag with the keyboard, typing a second one and pressing Enter didn't add it. On a many-to-one
+  field with a value, the current value could also stay highlighted instead of the first match, so
+  Enter kept it.
+
+  While typing, the first suggestion is now highlighted and Enter selects it. Opening the list
+  without typing still highlights the current value of a many-to-one field.
