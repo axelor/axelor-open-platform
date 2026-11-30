@@ -12,7 +12,12 @@ import {
 import { i18n } from "@/services/client/i18n";
 import { Moment, l10n, moment } from "@/services/client/l10n";
 import { MetaData } from "@/services/client/meta";
-import { Field, SavedFilter, Widget } from "@/services/client/meta.types";
+import {
+  Field,
+  Property,
+  SavedFilter,
+  Widget,
+} from "@/services/client/meta.types";
 import { session } from "@/services/client/session";
 import { getNextOf, getStartOf } from "@/utils/date";
 import { toKebabCase } from "@/utils/names";
@@ -287,6 +292,9 @@ export function getFreeSearchCriteria(
       const { name, targetName, jsonField } = field as Field;
 
       if (item.hidden || (item as GridColumn).visible === false) return;
+
+      const { password, encrypted } = field as Property;
+      if (password || encrypted) return;
 
       const type = toKebabCase((item as Field).serverType || field.type);
       switch (type) {

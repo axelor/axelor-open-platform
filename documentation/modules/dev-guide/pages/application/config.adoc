@@ -295,7 +295,7 @@ See {url-tomcat-jndi}[Tomcat documentation] for more details.
 | `application.polling-interval` | how often client polls in seconds (ie, menu tags fetch), < 1 means disabled | 10
 | `application.multi-tenancy` | enable multi-tenancy | false
 | `application.config-provider` | `if-feature` custom class |
-| `application.domain-blocklist-pattern` | pattern to validate domain expressions |
+| `application.domain-blocklist-pattern` | pattern to reject domain expressions by their text. *Deprecated*: the domains a client sends are now checked by default, so it is no longer needed and will be removed |
 | `application.script.cache.size` | Groovy scripts and templates cache size | 500
 | `application.script.cache.expire-time` | Groovy scripts and templates cache entry expire time (in minutes) | 10
 | `application.script.timeout` | Groovy/JavaScript scripts execution timeout (in milliseconds) | 300000

@@ -360,28 +360,12 @@ public class Resource<T extends Model> {
     return sortBy;
   }
 
-  private Criteria getCriteria(Request request) {
-    if (request.getData() != null) {
-      Object domain = request.getData().get("_domain");
-      if (domain != null) {
-        try {
-          String qs = request.getCriteria().createQuery(model).toString();
-          JPA.em().createQuery(qs);
-        } catch (Exception e) {
-          LOG.error("Error: " + e.getMessage(), e);
-          throw new IllegalArgumentException("Invalid domain: " + domain, e);
-        }
-      }
-    }
-    return request.getCriteria();
-  }
-
   private Query<?> getQuery(Request request) {
     return getQuery(request, security.get().getFilter(JpaSecurity.CAN_READ, model));
   }
 
   private Query<?> getQuery(Request request, Filter filter) {
-    final Criteria criteria = getCriteria(request);
+    final Criteria criteria = request.getCriteria();
     final Query<?> query;
 
     if (criteria != null) {

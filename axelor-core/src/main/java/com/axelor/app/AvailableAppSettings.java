@@ -56,7 +56,7 @@ public interface AvailableAppSettings {
       "application.audit.processor.busy-backoff-max-retries";
   String AUDIT_PROCESSOR_BATCH_SIZE = "application.audit.processor.batch-size";
 
-  String APPLICATION_DOMAIN_BLOCKLIST_PATTERN = "application.domain-blocklist-pattern";
+  @Deprecated String APPLICATION_DOMAIN_BLOCKLIST_PATTERN = "application.domain-blocklist-pattern";
 
   String APPLICATION_OPENAPI_ENABLED = "application.openapi.enabled";
   String APPLICATION_OPENAPI_SCAN_EXCLUDE_PACKAGES = "application.openapi.scan.exclude.packages";

@@ -278,6 +278,14 @@ explicit `cors.allow-origin` list, also list the origin of your identity provide
 post to the callback URL is rejected with `403`.
 ====
 
+== `application.domain-blocklist-pattern` setting is deprecated
+
+NOTE: This change is shipped in the 8.2.8 patch release.
+
+Since 8.2.8, the validation of search criteria and domains is hardened by default. The
+`application.domain-blocklist-pattern` setting is no longer needed: it is still applied when set, but is deprecated and
+will be removed. Remove it from the application configuration.
+
 == Full migration script
 
 Here is the full SQL migration script for all built-in AOP entities :

@@ -6,6 +6,7 @@ package com.axelor.rpc;
 
 import com.axelor.auth.AuthUtils;
 import com.axelor.auth.db.User;
+import com.axelor.rpc.filter.DomainChecker;
 import com.axelor.script.CompositeScriptHelper;
 import com.axelor.script.ScriptBindings;
 import com.axelor.script.ScriptHelper;
@@ -150,6 +151,15 @@ public class Request {
     this.select = select;
   }
 
+  /**
+   * Get the criteria the client sent: its search criteria and domains.
+   *
+   * <p>They are checked by {@link DomainChecker} on the query they build, before any permission
+   * filter is added to it.
+   *
+   * @return the criteria, or {@code null} if the request has no data
+   * @throws IllegalArgumentException if they use what a client may not
+   */
   @JsonIgnore
   public Criteria getCriteria() {
     if (criteria == null && getData() != null) {

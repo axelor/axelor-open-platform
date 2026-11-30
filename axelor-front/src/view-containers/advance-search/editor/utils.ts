@@ -175,6 +175,7 @@ export function useFields(stateAtom: AdvancedSearchAtom, viewItems?: Schema[]) {
           type === "binary" ||
           large ||
           field.json ||
+          field.password ||
           field.encrypted ||
           ["id", "version", "archived", "selected"].includes(field.name!) ||
           item?.hidden

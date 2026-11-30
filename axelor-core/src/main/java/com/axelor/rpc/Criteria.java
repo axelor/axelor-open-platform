@@ -8,25 +8,50 @@ import com.axelor.db.Model;
 import com.axelor.db.Query;
 import com.axelor.db.mapper.Mapper;
 import com.axelor.db.mapper.Property;
+import com.axelor.rpc.filter.DomainChecker;
 import com.axelor.rpc.filter.Filter;
 import com.axelor.rpc.filter.JPQLFilter;
 import com.axelor.rpc.filter.Operator;
 import com.google.common.base.Strings;
+import jakarta.persistence.Entity;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public class Criteria {
+
+  private static final Logger log = LoggerFactory.getLogger(Criteria.class);
 
   private Filter filter;
 
   private Map<String, Object> domainContext;
 
+  private boolean fromParse;
+
+  private Class<?> checkedClass;
+
   public Criteria(Filter filter) {
     this.filter = filter;
+  }
+
+  private void check(Class<?> beanClass) {
+    if (beanClass == null
+        || !Model.class.isAssignableFrom(beanClass)
+        || !beanClass.isAnnotationPresent(Entity.class)) {
+      return;
+    }
+    try {
+      DomainChecker.check(filter.build(beanClass.asSubclass(Model.class)), domainContext);
+      checkedClass = beanClass;
+    } catch (Exception e) {
+      log.error("Error: " + e.getMessage(), e);
+      throw new IllegalArgumentException("Invalid domain", e);
+    }
   }
 
   public <T extends Model> Query<T> createQuery(Class<T> klass) {
@@ -34,6 +59,9 @@ public class Criteria {
   }
 
   public <T extends Model> Query<T> createQuery(Class<T> klass, Filter and) {
+    if (fromParse && checkedClass != klass) {
+      check(klass);
+    }
     Query<T> q = and == null ? filter.build(klass) : Filter.and(filter, and).build(klass);
     if (domainContext != null) {
       Class<?> domainClass = klass;
@@ -140,6 +168,8 @@ public class Criteria {
 
     Criteria result = new Criteria(Filter.and(all));
     result.domainContext = context;
+    result.fromParse = true;
+    result.check(beanClass);
 
     return result;
   }

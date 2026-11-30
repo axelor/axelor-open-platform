@@ -27,6 +27,7 @@ import org.hibernate.grammars.hql.HqlLexer;
  */
 public final class DomainValidator {
 
+  @SuppressWarnings("deprecation")
   private static final Pattern BLOCKLIST_PATTERN =
       AppSettings.get().get(AvailableAppSettings.APPLICATION_DOMAIN_BLOCKLIST_PATTERN, null) == null
           ? null

@@ -1,0 +1,7 @@
+---
+title: Deprecate the `application.domain-blocklist-pattern` setting
+type: deprecate
+description: |
+  The domains a client sends are now checked by default, so this pattern, matched
+  on the text of a domain, is no longer needed. It is still applied when set, and
+  will be removed: stop setting it.

@@ -298,6 +298,7 @@ export const Grid = forwardRef<
           (field && // check dummy
             !field.transient &&
             !field.json &&
+            !field.password &&
             !field.encrypted);
 
         if (!searchable || (isCollection && !field?.targetName)) {
