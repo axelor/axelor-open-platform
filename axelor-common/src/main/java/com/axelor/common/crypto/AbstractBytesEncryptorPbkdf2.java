@@ -4,10 +4,17 @@
  */
 package com.axelor.common.crypto;
 
+import com.google.common.base.Throwables;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
+import com.google.common.util.concurrent.ExecutionError;
+import com.google.common.util.concurrent.UncheckedExecutionException;
 import java.nio.ByteBuffer;
 import java.security.SecureRandom;
 import java.security.spec.AlgorithmParameterSpec;
+import java.time.Duration;
 import java.util.Arrays;
+import java.util.concurrent.ExecutionException;
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
@@ -18,6 +25,11 @@ import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Abstract base for AES byte-array encryptors backed by a PBKDF2 key derivation function.
+ *
+ * <p>Each encrypted value carries its own salt, so its key is derived from the password and that
+ * salt. The derived keys are kept in a bounded cache, by salt and iteration count, so reading a
+ * value again doesn't run the key derivation again. A key not used for {@link #KEY_CACHE_EXPIRY} is
+ * dropped from the cache.
  *
  * @see BytesEncryptorPbkdf2Sha256
  * @see BytesEncryptorPbkdf2Sha512
@@ -33,6 +45,12 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
   private static final int KEY_LENGTH = 256;
   private static final int TAG_BIT_LENGTH = 128;
 
+  /** Maximum number of derived keys kept by each encryptor. */
+  static final int KEY_CACHE_SIZE = 10_000;
+
+  /** How long a derived key stays in the cache without being used. */
+  static final Duration KEY_CACHE_EXPIRY = Duration.ofHours(1);
+
   private final OperationMode mode;
   private final String transformation;
   private final String password;
@@ -42,6 +60,15 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
   private final int ivSize;
   private final byte[] prefixBytes;
   private final int minPayloadSize;
+
+  /** Identifies a derived key. {@link ByteBuffer} compares the salt by content. */
+  private record KeyId(ByteBuffer salt, int iterations) {}
+
+  private final Cache<KeyId, SecretKey> keyCache =
+      CacheBuilder.newBuilder()
+          .maximumSize(KEY_CACHE_SIZE)
+          .expireAfterAccess(KEY_CACHE_EXPIRY)
+          .build();
 
   /**
    * Returns the standard {@link PaddingScheme} for the given {@link OperationMode}: {@link
@@ -141,7 +168,8 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
     return bytes;
   }
 
-  private SecretKey newSecretKey(byte[] salt, int iterationCount) {
+  /** Derives the key for the given salt and iteration count. Only {@link #secretKey} calls it. */
+  SecretKey newSecretKey(byte[] salt, int iterationCount) {
     try {
       final PBEKeySpec keySpec =
           new PBEKeySpec(password.toCharArray(), salt, iterationCount, KEY_LENGTH);
@@ -150,6 +178,21 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
       return new SecretKeySpec(tmp.getEncoded(), AES_ALGORITHM);
     } catch (Exception e) {
       throw new EncryptorException(e);
+    }
+  }
+
+  /**
+   * Returns the key for the given salt and iteration count, from the cache or derived once. When
+   * several threads ask for the same missing key, only one derives it and the others wait for it.
+   */
+  private SecretKey secretKey(byte[] salt, int iterationCount) {
+    try {
+      return keyCache.get(
+          new KeyId(ByteBuffer.wrap(salt), iterationCount),
+          () -> newSecretKey(salt, iterationCount));
+    } catch (ExecutionException | UncheckedExecutionException | ExecutionError e) {
+      Throwables.throwIfUnchecked(e.getCause());
+      throw new EncryptorException(e.getCause());
     }
   }
 
@@ -181,7 +224,8 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
 
     final byte[] salt = generateRandomBytes(saltSize);
     final byte[] iv = generateRandomBytes(ivSize);
-    final SecretKey key = newSecretKey(salt, iterations);
+    // the encrypted value carries this salt, so reading it back reuses this key
+    final SecretKey key = secretKey(salt, iterations);
 
     try {
       final Cipher cipher = Cipher.getInstance(transformation);
@@ -228,7 +272,7 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
       final byte[] encrypted = new byte[buf.remaining()];
       buf.get(encrypted);
 
-      final SecretKey key = newSecretKey(salt, iterationCount);
+      final SecretKey key = secretKey(salt, iterationCount);
       final Cipher cipher = Cipher.getInstance(transformation);
       cipher.init(Cipher.DECRYPT_MODE, key, newParameterSpec(iv));
       return cipher.doFinal(encrypted);
