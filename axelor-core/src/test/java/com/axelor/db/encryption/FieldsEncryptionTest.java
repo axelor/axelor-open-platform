@@ -6,6 +6,7 @@ package com.axelor.db.encryption;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.axelor.common.crypto.BytesEncryptorPbkdf2Sha256;
 import com.axelor.db.JPA;
 import com.axelor.db.Query;
 import com.axelor.file.temp.TempFiles;
@@ -18,8 +19,11 @@ import com.axelor.rpc.Response;
 import com.axelor.test.db.SecureEntity;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.inject.Inject;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -330,5 +334,67 @@ public class FieldsEncryptionTest extends BaseEncryptionTest {
     assertFalse(
         parentMap.containsKey("code"),
         "Nested password field in relational entity should not be exposed");
+  }
+
+  @Test
+  @Order(12)
+  @SuppressWarnings("rawtypes")
+  public void valueThatLooksEncryptedShouldBeEncryptedOnSave() {
+    // the ciphertext of another value
+    final String ciphertext = getStringEncryptor().encrypt("AnotherRecordSecret");
+    final byte[] binaryCiphertext =
+        getBytesEncryptor().encrypt("AnotherRecordSecret".getBytes(StandardCharsets.UTF_8));
+
+    final long[] savedId = {0L};
+    inTransaction(
+        () -> {
+          SecureEntity entity = new SecureEntity();
+          entity.setMyEncryptedString(ciphertext);
+          entity.setMySecureBinary(binaryCiphertext);
+          JPA.save(entity);
+          savedId[0] = entity.getId();
+        });
+
+    List rows =
+        JPA.em()
+            .createNativeQuery(
+                "SELECT my_encrypted_string, my_secure_binary FROM secure_entity WHERE id = "
+                    + savedId[0])
+            .getResultList();
+    Object[] data = (Object[]) rows.getFirst();
+
+    // stored encrypted once more, never as given
+    assertNotEquals(ciphertext, data[0].toString());
+    assertEquals(ciphertext, getStringEncryptor().decrypt(data[0].toString()));
+    assertFalse(Arrays.equals(binaryCiphertext, (byte[]) data[1]));
+    assertArrayEquals(binaryCiphertext, getBytesEncryptor().decrypt((byte[]) data[1]));
+
+    // reads back as given, not as the value it encrypts
+    JPA.em().clear();
+    SecureEntity entity = JPA.em().find(SecureEntity.class, savedId[0]);
+    assertEquals(ciphertext, entity.getMyEncryptedString());
+    assertArrayEquals(binaryCiphertext, entity.getMySecureBinary());
+  }
+
+  @Test
+  @Order(13)
+  public void forgedIterationCountShouldBeEncryptedOnSave() {
+    final byte[] raw = Base64.getDecoder().decode(getStringEncryptor().encrypt("Forged"));
+    ByteBuffer.wrap(raw).putInt(BytesEncryptorPbkdf2Sha256.PREFIX.length(), 60_000_000);
+    final String forged = Base64.getEncoder().encodeToString(raw);
+
+    final long[] savedId = {0L};
+    inTransaction(
+        () -> {
+          SecureEntity entity = new SecureEntity();
+          entity.setMyEncryptedString(forged);
+          JPA.save(entity);
+          savedId[0] = entity.getId();
+        });
+
+    // encrypted like any other value, so its header is never read: it reads back as given
+    // without the 60,000,000 iterations
+    JPA.em().clear();
+    assertEquals(forged, JPA.em().find(SecureEntity.class, savedId[0]).getMyEncryptedString());
   }
 }

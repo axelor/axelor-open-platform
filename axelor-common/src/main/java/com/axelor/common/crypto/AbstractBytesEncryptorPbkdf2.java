@@ -169,10 +169,14 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
     return Arrays.equals(prefix, prefixBytes);
   }
 
+  /**
+   * Encrypts the given bytes, even when they already look encrypted, so that decrypting the result
+   * always gives back the given bytes.
+   */
   @Override
   public byte[] encrypt(byte[] bytes) {
-    if (bytes == null || isEncrypted(bytes)) {
-      return bytes;
+    if (bytes == null) {
+      return null;
     }
 
     final byte[] salt = generateRandomBytes(saltSize);

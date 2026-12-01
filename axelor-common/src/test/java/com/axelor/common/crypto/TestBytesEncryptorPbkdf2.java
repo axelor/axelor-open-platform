@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.ByteBuffer;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import org.junit.jupiter.api.Nested;
@@ -81,12 +82,25 @@ public class TestBytesEncryptorPbkdf2 {
     }
 
     @Test
-    void testAlreadyEncryptedSkipped() {
+    void testAlreadyEncryptedEncryptedAgain() {
       final AbstractBytesEncryptorPbkdf2 encryptor = encryptor();
       final byte[] encrypted = encryptor.encrypt(generateRandomBytes(18));
 
-      // encrypting an already-encrypted payload must return it unchanged
-      assertArrayEquals(encrypted, encryptor.encrypt(encrypted));
+      // a value that looks encrypted is encrypted like any other value
+      final byte[] encryptedTwice = encryptor.encrypt(encrypted);
+      assertFalse(Arrays.equals(encrypted, encryptedTwice));
+      assertArrayEquals(encrypted, encryptor.decrypt(encryptedTwice));
+    }
+
+    @Test
+    void testForgedIterationCountEncryptedAgain() {
+      final AbstractBytesEncryptorPbkdf2 encryptor = encryptor();
+      final byte[] forged = encryptor.encrypt(generateRandomBytes(18));
+      ByteBuffer.wrap(forged).putInt(prefixBytes().length, 60_000_000);
+
+      // encrypted like any other value, so its header is never read: it reads back as given
+      // without the 60,000,000 iterations
+      assertArrayEquals(forged, encryptor.decrypt(encryptor.encrypt(forged)));
     }
   }
 

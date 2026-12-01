@@ -57,11 +57,14 @@ public class TestStringEncryptorPbkdf2 {
     }
 
     @Test
-    void testAlreadyEncryptedSkipped() {
+    void testAlreadyEncryptedEncryptedAgain() {
       final AbstractStringEncryptorPbkdf2 encryptor = encryptor();
       final String encrypted = encryptor.encrypt("Hello World!!!");
 
-      assertEquals(encrypted, encryptor.encrypt(encrypted));
+      // a value that looks encrypted is encrypted like any other value
+      final String encryptedTwice = encryptor.encrypt(encrypted);
+      assertNotEquals(encrypted, encryptedTwice);
+      assertEquals(encrypted, encryptor.decrypt(encryptedTwice));
     }
   }
 

@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.ByteBuffer;
 import java.security.SecureRandom;
+import java.util.Arrays;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -85,6 +87,37 @@ public class TestBytesEncryptorCoordinator {
       // each encryptor must only recognise its own format
       assertFalse(new BytesEncryptorPbkdf2Sha256(SECRET_KEY).isEncrypted(legacyEncrypted));
       assertFalse(new BytesEncryptor(SECRET_KEY).isEncrypted(v1Encrypted));
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void testEncryptsAlreadyEncryptedValuesAgain() {
+      final BytesEncryptorCoordinator coordinator = coordinator();
+      final byte[] value = generateRandomBytes(18);
+
+      for (byte[] encrypted :
+          new byte[][] {
+            legacyEncryptor().encrypt(value),
+            v1Encryptor().encrypt(value),
+            BytesEncryptorPbkdf2Sha512.gcm(SECRET_KEY).encrypt(value)
+          }) {
+        final byte[] encryptedAgain = coordinator.encrypt(encrypted);
+
+        assertFalse(Arrays.equals(encrypted, encryptedAgain));
+        assertTrue(v1Encryptor().isEncrypted(encryptedAgain));
+        assertArrayEquals(encrypted, coordinator.decrypt(encryptedAgain));
+      }
+    }
+
+    @Test
+    void testEncryptsForgedIterationCountAgain() {
+      final BytesEncryptorCoordinator coordinator = coordinator();
+      final byte[] forged = v1Encryptor().encrypt(generateRandomBytes(18));
+      ByteBuffer.wrap(forged).putInt(BytesEncryptorPbkdf2Sha256.PREFIX_BYTES.length, 60_000_000);
+
+      // encrypted like any other value, so its header is never read: it reads back as given
+      // without the 60,000,000 iterations
+      assertArrayEquals(forged, coordinator.decrypt(coordinator.encrypt(forged)));
     }
   }
 

@@ -52,12 +52,12 @@ public class StringEncryptorCoordinator implements Encryptor<String, String> {
         || legacyEncryptor.isEncrypted(message);
   }
 
-  /** Always encrypts using the current {@code $AESv1$} format. */
+  /**
+   * Always encrypts using the current {@code $AESv1$} format, even when the message already looks
+   * encrypted, so that decrypting the result always gives back the given message.
+   */
   @Override
   public String encrypt(String message) {
-    if (message == null || isEncrypted(message)) {
-      return message;
-    }
     return v1Encryptor.encrypt(message);
   }
 

@@ -49,12 +49,12 @@ public class BytesEncryptorCoordinator implements Encryptor<byte[], byte[]> {
         || legacyEncryptor.isEncrypted(bytes);
   }
 
-  /** Always encrypts using the current {@code $AESv1$} format. */
+  /**
+   * Always encrypts using the current {@code $AESv1$} format, even when the bytes already look
+   * encrypted, so that decrypting the result always gives back the given bytes.
+   */
   @Override
   public byte[] encrypt(byte[] bytes) {
-    if (bytes == null || isEncrypted(bytes)) {
-      return bytes;
-    }
     return v1Encryptor.encrypt(bytes);
   }
 

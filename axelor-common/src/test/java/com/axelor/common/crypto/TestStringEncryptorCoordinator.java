@@ -6,8 +6,11 @@ package com.axelor.common.crypto;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.ByteBuffer;
+import java.util.Base64;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -75,6 +78,38 @@ public class TestStringEncryptorCoordinator {
       // each encryptor must only recognise its own format
       assertFalse(new StringEncryptorPbkdf2Sha256(SECRET_KEY).isEncrypted(legacyEncrypted));
       assertFalse(new StringEncryptor(new BytesEncryptor(SECRET_KEY)).isEncrypted(v1Encrypted));
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    void testEncryptsAlreadyEncryptedValuesAgain() {
+      final StringEncryptorCoordinator coordinator = coordinator();
+      final String value = "Hello World!!!";
+
+      for (String encrypted :
+          new String[] {
+            legacyEncryptor().encrypt(value),
+            v1Encryptor().encrypt(value),
+            StringEncryptorPbkdf2Sha512.gcm(SECRET_KEY).encrypt(value)
+          }) {
+        final String encryptedAgain = coordinator.encrypt(encrypted);
+
+        assertNotEquals(encrypted, encryptedAgain);
+        assertTrue(v1Encryptor().isEncrypted(encryptedAgain));
+        assertEquals(encrypted, coordinator.decrypt(encryptedAgain));
+      }
+    }
+
+    @Test
+    void testEncryptsForgedIterationCountAgain() {
+      final StringEncryptorCoordinator coordinator = coordinator();
+      final byte[] raw = Base64.getDecoder().decode(v1Encryptor().encrypt("Hello World!!!"));
+      ByteBuffer.wrap(raw).putInt(BytesEncryptorPbkdf2Sha256.PREFIX_BYTES.length, 60_000_000);
+      final String forged = Base64.getEncoder().encodeToString(raw);
+
+      // encrypted like any other value, so its header is never read: it reads back as given
+      // without the 60,000,000 iterations
+      assertEquals(forged, coordinator.decrypt(coordinator.encrypt(forged)));
     }
   }
 

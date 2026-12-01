@@ -48,10 +48,14 @@ abstract class AbstractStringEncryptorPbkdf2 implements Encryptor<String, String
     }
   }
 
+  /**
+   * Encrypts the given message, even when it already looks encrypted, so that decrypting the result
+   * always gives back the given message.
+   */
   @Override
   public String encrypt(String message) {
-    if (message == null || isEncrypted(message)) {
-      return message;
+    if (message == null) {
+      return null;
     }
     return Base64.getEncoder()
         .encodeToString(encryptor.encrypt(message.getBytes(StandardCharsets.UTF_8)));
