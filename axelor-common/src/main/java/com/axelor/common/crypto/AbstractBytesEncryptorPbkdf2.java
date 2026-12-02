@@ -15,6 +15,8 @@ import java.security.spec.AlgorithmParameterSpec;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
@@ -26,10 +28,11 @@ import javax.crypto.spec.SecretKeySpec;
 /**
  * Abstract base for AES byte-array encryptors backed by a PBKDF2 key derivation function.
  *
- * <p>Each encrypted value carries its own salt, so its key is derived from the password and that
- * salt. The derived keys are kept in a bounded cache, by salt and iteration count, so reading a
- * value again doesn't run the key derivation again. A key not used for {@link #KEY_CACHE_EXPIRY} is
- * dropped from the cache.
+ * <p>Each encrypted value carries its salt, so its key is derived from the password and that salt.
+ * The {@link SaltPolicy} decides whether each encryption draws a new salt or reuses the salt shared
+ * by the encryptor. The derived keys are kept in a bounded cache, by salt and iteration count, so
+ * reading a value again, or encrypting with a shared salt, doesn't run the key derivation again. A
+ * key not used for {@link #KEY_CACHE_EXPIRY} is dropped from the cache.
  *
  * @see BytesEncryptorPbkdf2Sha256
  * @see BytesEncryptorPbkdf2Sha512
@@ -60,6 +63,12 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
   private final int ivSize;
   private final byte[] prefixBytes;
   private final int minPayloadSize;
+  private final long saltMaxUses;
+
+  /** A salt shared by several encryptions, with the number of encryptions that took it. */
+  private record SharedSalt(byte[] salt, AtomicLong uses) {}
+
+  private final AtomicReference<SharedSalt> sharedSalt = new AtomicReference<>();
 
   /** Identifies a derived key. {@link ByteBuffer} compares the salt by content. */
   private record KeyId(ByteBuffer salt, int iterations) {}
@@ -95,6 +104,34 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
       int iterations,
       byte[] prefixBytes) {
     this(mode, password, keyAlgorithm, iterations, prefixBytes, DEFAULT_SALT_SIZE);
+  }
+
+  /**
+   * Constructor with a salt policy. Uses the default salt size and the mode-appropriate IV size.
+   *
+   * @param mode the AES operation mode (GCM or CBC)
+   * @param password the password used for key derivation
+   * @param keyAlgorithm the PBKDF2 algorithm name
+   * @param iterations the PBKDF2 iteration count
+   * @param prefixBytes the binary prefix that identifies the ciphertext format
+   * @param saltPolicy how the salt of each encrypted value is drawn
+   */
+  protected AbstractBytesEncryptorPbkdf2(
+      OperationMode mode,
+      String password,
+      String keyAlgorithm,
+      int iterations,
+      byte[] prefixBytes,
+      SaltPolicy saltPolicy) {
+    this(
+        mode,
+        password,
+        keyAlgorithm,
+        iterations,
+        prefixBytes,
+        DEFAULT_SALT_SIZE,
+        mode == OperationMode.GCM ? DEFAULT_GCM_IV_SIZE : DEFAULT_CBC_IV_SIZE,
+        saltPolicy);
   }
 
   /**
@@ -143,6 +180,38 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
       byte[] prefixBytes,
       int saltSize,
       int ivSize) {
+    this(
+        mode,
+        password,
+        keyAlgorithm,
+        iterations,
+        prefixBytes,
+        saltSize,
+        ivSize,
+        SaltPolicy.PER_VALUE);
+  }
+
+  /**
+   * Full constructor with explicit salt and IV sizes and salt policy.
+   *
+   * @param mode the AES operation mode (GCM or CBC)
+   * @param password the password used for key derivation
+   * @param keyAlgorithm the PBKDF2 algorithm name
+   * @param iterations the PBKDF2 iteration count
+   * @param prefixBytes the binary prefix that identifies the ciphertext format
+   * @param saltSize the salt length in bytes
+   * @param ivSize the IV length in bytes
+   * @param saltPolicy how the salt of each encrypted value is drawn
+   */
+  AbstractBytesEncryptorPbkdf2(
+      OperationMode mode,
+      String password,
+      String keyAlgorithm,
+      int iterations,
+      byte[] prefixBytes,
+      int saltSize,
+      int ivSize,
+      SaltPolicy saltPolicy) {
     this.mode = mode;
     this.password = password;
     this.transformation = "%s/%s/%s".formatted(AES_ALGORITHM, mode, paddingFor(mode));
@@ -153,6 +222,7 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
     this.prefixBytes = prefixBytes;
     // prefix(n) + iterations(4) + salt_size(1) + iv_size(1)
     this.minPayloadSize = prefixBytes.length + 4 + 1 + 1;
+    this.saltMaxUses = saltPolicy.maxUses();
   }
 
   /**
@@ -166,6 +236,27 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
     final byte[] bytes = new byte[size];
     SECURE_RANDOM.nextBytes(bytes);
     return bytes;
+  }
+
+  /**
+   * Returns the salt of the next encryption: a new one for each value, or the shared one until it
+   * has been taken {@link SaltPolicy#maxUses()} times, then a new shared one.
+   */
+  private byte[] nextSalt() {
+    if (saltMaxUses == 1) {
+      return generateRandomBytes(saltSize);
+    }
+    while (true) {
+      final SharedSalt current = sharedSalt.get();
+      if (current != null && current.uses().incrementAndGet() <= saltMaxUses) {
+        return current.salt();
+      }
+      final SharedSalt next = new SharedSalt(generateRandomBytes(saltSize), new AtomicLong(1));
+      if (sharedSalt.compareAndSet(current, next)) {
+        return next.salt();
+      }
+      // another thread renewed the salt first: take a use of its salt
+    }
   }
 
   /** Derives the key for the given salt and iteration count. Only {@link #secretKey} calls it. */
@@ -222,7 +313,7 @@ abstract class AbstractBytesEncryptorPbkdf2 implements Encryptor<byte[], byte[]>
       return null;
     }
 
-    final byte[] salt = generateRandomBytes(saltSize);
+    final byte[] salt = nextSalt();
     final byte[] iv = generateRandomBytes(ivSize);
     // the encrypted value carries this salt, so reading it back reuses this key
     final SecretKey key = secretKey(salt, iterations);

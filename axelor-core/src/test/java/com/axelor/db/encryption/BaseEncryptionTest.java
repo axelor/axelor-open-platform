@@ -46,15 +46,22 @@ abstract class BaseEncryptionTest extends JpaTest {
     AppSettings.get().getInternalProperties().remove(AvailableAppSettings.ENCRYPTION_OLD_PASSWORD);
   }
 
+  // shared by all the tests, so that their key cache spares deriving a key per value
+  private static final Encryptor<String, String> STRING_ENCRYPTOR =
+      OperationMode.CBC.name().equalsIgnoreCase(ENCRYPTION_ALGORITHM)
+          ? StringEncryptorPbkdf2Sha256.cbc(ENCRYPTION_PASSWORD)
+          : StringEncryptorPbkdf2Sha256.gcm(ENCRYPTION_PASSWORD);
+
+  private static final Encryptor<byte[], byte[]> BYTES_ENCRYPTOR =
+      OperationMode.CBC.name().equalsIgnoreCase(ENCRYPTION_ALGORITHM)
+          ? BytesEncryptorPbkdf2Sha256.cbc(ENCRYPTION_PASSWORD)
+          : BytesEncryptorPbkdf2Sha256.gcm(ENCRYPTION_PASSWORD);
+
   protected Encryptor<String, String> getStringEncryptor() {
-    return OperationMode.CBC.name().equalsIgnoreCase(ENCRYPTION_ALGORITHM)
-        ? StringEncryptorPbkdf2Sha256.cbc(ENCRYPTION_PASSWORD)
-        : StringEncryptorPbkdf2Sha256.gcm(ENCRYPTION_PASSWORD);
+    return STRING_ENCRYPTOR;
   }
 
   protected Encryptor<byte[], byte[]> getBytesEncryptor() {
-    return OperationMode.CBC.name().equalsIgnoreCase(ENCRYPTION_ALGORITHM)
-        ? BytesEncryptorPbkdf2Sha256.cbc(ENCRYPTION_PASSWORD)
-        : BytesEncryptorPbkdf2Sha256.gcm(ENCRYPTION_PASSWORD);
+    return BYTES_ENCRYPTOR;
   }
 }

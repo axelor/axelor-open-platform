@@ -8,8 +8,10 @@ package com.axelor.common.crypto;
  * AES encryptor operating on raw byte arrays using PBKDF2WithHmacSHA512 key derivation, supporting
  * CBC and GCM operation modes.
  *
- * <p>A fresh 16-byte salt and IV are generated for every {@link #encrypt(byte[])} call, ensuring
- * unique ciphertext even for identical plaintext with the same password.
+ * <p>Each {@link #encrypt(byte[])} call generates a random IV, so encrypting the same plaintext
+ * twice with the same password gives different ciphertexts. The salt follows the {@link
+ * SaltPolicy}: a new random salt for each value ({@link SaltPolicy#PER_VALUE}, the default), or one
+ * random salt reused for many values ({@link SaltPolicy#SHARED}).
  *
  * <p>Both CBC and GCM modes share the same binary payload layout. The IV is always randomly
  * generated and stored in the payload regardless of the mode. The IV size differs per mode: 12
@@ -55,6 +57,30 @@ public class BytesEncryptorPbkdf2Sha512 extends AbstractBytesEncryptorPbkdf2 {
    */
   public BytesEncryptorPbkdf2Sha512(OperationMode mode, String password, int iterations) {
     super(mode, password, KEY_ALGORITHM, iterations, PREFIX_BYTES);
+  }
+
+  /**
+   * Creates an encryptor for the given mode, password, and salt policy.
+   *
+   * @param mode the AES operation mode (GCM or CBC)
+   * @param password the password used for PBKDF2 key derivation
+   * @param saltPolicy how the salt of each encrypted value is drawn
+   */
+  public BytesEncryptorPbkdf2Sha512(OperationMode mode, String password, SaltPolicy saltPolicy) {
+    this(mode, password, DEFAULT_ITERATIONS, saltPolicy);
+  }
+
+  /**
+   * Creates an encryptor for the given mode, password, iteration count, and salt policy.
+   *
+   * @param mode the AES operation mode (GCM or CBC)
+   * @param password the password used for PBKDF2 key derivation
+   * @param iterations the PBKDF2 iteration count
+   * @param saltPolicy how the salt of each encrypted value is drawn
+   */
+  public BytesEncryptorPbkdf2Sha512(
+      OperationMode mode, String password, int iterations, SaltPolicy saltPolicy) {
+    super(mode, password, KEY_ALGORITHM, iterations, PREFIX_BYTES, saltPolicy);
   }
 
   /**

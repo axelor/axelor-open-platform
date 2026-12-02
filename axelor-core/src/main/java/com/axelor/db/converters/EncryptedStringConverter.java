@@ -5,6 +5,7 @@
 package com.axelor.db.converters;
 
 import com.axelor.common.crypto.OperationMode;
+import com.axelor.common.crypto.SaltPolicy;
 import com.axelor.common.crypto.StringEncryptorCoordinator;
 import jakarta.persistence.Converter;
 
@@ -17,6 +18,6 @@ public class EncryptedStringConverter extends AbstractEncryptedConverter<String,
         OperationMode.CBC.name().equalsIgnoreCase(algorithm)
             ? OperationMode.CBC
             : OperationMode.GCM;
-    return new StringEncryptorCoordinator(mode, password);
+    return new StringEncryptorCoordinator(mode, password, SaltPolicy.SHARED);
   }
 }

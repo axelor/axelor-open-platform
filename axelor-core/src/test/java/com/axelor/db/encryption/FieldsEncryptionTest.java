@@ -397,4 +397,44 @@ public class FieldsEncryptionTest extends BaseEncryptionTest {
     JPA.em().clear();
     assertEquals(forged, JPA.em().find(SecureEntity.class, savedId[0]).getMyEncryptedString());
   }
+
+  @Test
+  @Order(14)
+  @SuppressWarnings("rawtypes")
+  public void encryptedValuesShouldShareTheSaltOfTheConverter() {
+    final long[] savedIds = new long[2];
+    inTransaction(
+        () -> {
+          for (int i = 0; i < savedIds.length; i++) {
+            SecureEntity entity = new SecureEntity();
+            entity.setMyEncryptedString("SharedSalt");
+            JPA.save(entity);
+            savedIds[i] = entity.getId();
+          }
+        });
+
+    List rows =
+        JPA.em()
+            .createNativeQuery(
+                "SELECT my_encrypted_string FROM secure_entity WHERE id IN ("
+                    + savedIds[0]
+                    + ", "
+                    + savedIds[1]
+                    + ")")
+            .getResultList();
+    final byte[] first = Base64.getDecoder().decode(rows.get(0).toString());
+    final byte[] second = Base64.getDecoder().decode(rows.get(1).toString());
+
+    // one salt, so one key derivation, for the values of the converter
+    assertArrayEquals(saltOf(first), saltOf(second));
+    // but each value has its own IV
+    assertFalse(Arrays.equals(first, second));
+  }
+
+  /** Returns the salt stored in the header of an {@code $AESv1$} value. */
+  private static byte[] saltOf(byte[] encrypted) {
+    // prefix(7) + iterations(4) + salt_size(1) + iv_size(1)
+    final int saltSize = Byte.toUnsignedInt(encrypted[11]);
+    return Arrays.copyOfRange(encrypted, 13, 13 + saltSize);
+  }
 }

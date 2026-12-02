@@ -10,6 +10,7 @@ import com.axelor.common.StringUtils;
 import com.axelor.common.crypto.BytesEncryptorPbkdf2Sha256;
 import com.axelor.common.crypto.Encryptor;
 import com.axelor.common.crypto.OperationMode;
+import com.axelor.common.crypto.SaltPolicy;
 import com.axelor.common.crypto.StringEncryptorPbkdf2Sha256;
 import com.axelor.db.JPA;
 import com.axelor.db.Model;
@@ -61,13 +62,9 @@ public class EncryptedFieldService {
   private boolean settingsValidated = false;
 
   /**
-   * Iteration count used when re-encrypting during migration.
-   *
-   * <p><strong>Conscious security trade-off:</strong> 100K iterations is intentionally below the
-   * OWASP 2023 recommendation of 600,000 for PBKDF2-SHA256, chosen to keep migration throughput
-   * acceptable on large datasets.
+   * Iteration count used when re-encrypting during migration, the same as for new encrypted values.
    */
-  private int defaultIteration = 100_000;
+  private int defaultIteration = BytesEncryptorPbkdf2Sha256.DEFAULT_ITERATIONS;
 
   /**
    * Overrides the default iteration count used when re-encrypting during migration.
@@ -383,7 +380,9 @@ public class EncryptedFieldService {
               ? OperationMode.CBC
               : OperationMode.GCM;
       stringEncryptor =
-          new StringEncryptorPbkdf2Sha256(mode, ENCRYPTION_PASSWORD, defaultIteration);
+          new StringEncryptorPbkdf2Sha256(
+              new BytesEncryptorPbkdf2Sha256(
+                  mode, ENCRYPTION_PASSWORD, defaultIteration, SaltPolicy.SHARED));
     }
     return stringEncryptor;
   }
@@ -400,7 +399,9 @@ public class EncryptedFieldService {
           OperationMode.CBC.name().equalsIgnoreCase(ENCRYPTION_ALGORITHM)
               ? OperationMode.CBC
               : OperationMode.GCM;
-      bytesEncryptor = new BytesEncryptorPbkdf2Sha256(mode, ENCRYPTION_PASSWORD, defaultIteration);
+      bytesEncryptor =
+          new BytesEncryptorPbkdf2Sha256(
+              mode, ENCRYPTION_PASSWORD, defaultIteration, SaltPolicy.SHARED);
     }
     return bytesEncryptor;
   }

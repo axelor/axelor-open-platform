@@ -17,16 +17,22 @@ public abstract class AbstractEncryptedConverter<T, R> implements AttributeConve
   private final String encryptionPassword =
       AppSettings.get().get(AvailableAppSettings.ENCRYPTION_PASSWORD);
 
-  private Encryptor<T, R> encryptor;
+  private volatile Encryptor<T, R> encryptor;
   private Encryptor<T, R> oldEncryptor;
 
   protected abstract Encryptor<T, R> getEncryptor(String algorithm, String password);
 
   protected final Encryptor<T, R> encryptor() {
-    if (encryptor == null && StringUtils.notBlank(encryptionPassword)) {
-      encryptor = getEncryptor(encryptionAlgorithm, encryptionPassword);
+    Encryptor<T, R> result = encryptor;
+    if (result == null && StringUtils.notBlank(encryptionPassword)) {
+      synchronized (this) {
+        result = encryptor;
+        if (result == null) {
+          encryptor = result = getEncryptor(encryptionAlgorithm, encryptionPassword);
+        }
+      }
     }
-    return encryptor;
+    return result;
   }
 
   protected final Encryptor<T, R> oldEncryptor() {

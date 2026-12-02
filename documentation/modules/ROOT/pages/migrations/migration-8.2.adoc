@@ -278,6 +278,25 @@ explicit `cors.allow-origin` list, also list the origin of your identity provide
 post to the callback URL is rejected with `403`.
 ====
 
+== Encrypted field values
+
+NOTE: This change is shipped in the 8.2.8 patch release.
+
+Encrypted field values are now read and written much faster: derived keys are cached, and a random salt is reused for
+many values instead of one per value, without changing the encryption strength. The value format is unchanged:
+existing values are read as before, and values written by this version can be read by any version since 8.2.
+
+Existing values keep their own salt until they are saved again, so the first read of each one after a restart still
+derives a key. To re-encrypt them all with a shared salt, run `axelor database encrypt` once, with the application
+stopped; no other setting is needed. The command itself derives one key per existing value, so it can take a while on
+large databases.
+
+`axelor database encrypt` now uses 600,000 iterations by default, like the application, instead of 100,000. Another
+count can still be set with the `--iteration` option.
+
+A value set on an encrypted field is now always encrypted, even when it already looks encrypted. Code that sets
+already encrypted values on entities, expecting them to be stored as is, must set the plain values instead.
+
 == `application.domain-blocklist-pattern` setting is deprecated
 
 NOTE: This change is shipped in the 8.2.8 patch release.

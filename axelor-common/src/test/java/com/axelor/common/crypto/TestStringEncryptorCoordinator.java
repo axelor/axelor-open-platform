@@ -4,12 +4,14 @@
  */
 package com.axelor.common.crypto;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.Base64;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -111,6 +113,28 @@ public class TestStringEncryptorCoordinator {
       // without the 60,000,000 iterations
       assertEquals(forged, coordinator.decrypt(coordinator.encrypt(forged)));
     }
+  }
+
+  private static byte[] saltOf(String encrypted) {
+    return TestBytesEncryptorPbkdf2.saltOf(Base64.getDecoder().decode(encrypted));
+  }
+
+  @Test
+  void testSaltPolicy() {
+    final String value = "Hello World!!!";
+
+    // by default, each value draws its own salt
+    final StringEncryptorCoordinator perValue = StringEncryptorCoordinator.gcm(SECRET_KEY);
+    assertFalse(Arrays.equals(saltOf(perValue.encrypt(value)), saltOf(perValue.encrypt(value))));
+
+    // with a shared salt, the values of the coordinator share it
+    final StringEncryptorCoordinator shared =
+        new StringEncryptorCoordinator(OperationMode.GCM, SECRET_KEY, SaltPolicy.SHARED);
+    final String first = shared.encrypt(value);
+    final String second = shared.encrypt(value);
+    assertArrayEquals(saltOf(first), saltOf(second));
+    assertEquals(value, shared.decrypt(first));
+    assertEquals(value, shared.decrypt(second));
   }
 
   @Nested

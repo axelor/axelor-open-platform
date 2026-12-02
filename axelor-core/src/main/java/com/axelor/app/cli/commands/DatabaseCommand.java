@@ -7,6 +7,7 @@ package com.axelor.app.cli.commands;
 import com.axelor.app.AppSettings;
 import com.axelor.app.AvailableAppSettings;
 import com.axelor.app.cli.AbstractCliCommand;
+import com.axelor.common.crypto.BytesEncryptorPbkdf2Sha256;
 import com.axelor.db.converters.EncryptedFieldService;
 import com.axelor.db.internal.DBHelper;
 import com.axelor.inject.Beans;
@@ -63,7 +64,10 @@ public class DatabaseCommand extends AbstractCliCommand {
 
     @Option(
         names = {"-i", "--iteration"},
-        description = "Number of hash iterations used during re-encryption (default: 100000).")
+        description =
+            "Number of hash iterations used during re-encryption (default: "
+                + BytesEncryptorPbkdf2Sha256.DEFAULT_ITERATIONS
+                + ").")
     private int iteration;
 
     @ParentCommand DatabaseCommand parent;

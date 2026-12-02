@@ -26,8 +26,19 @@ public class StringEncryptorCoordinator implements Encryptor<String, String> {
    * @param password the encryption password
    */
   public StringEncryptorCoordinator(OperationMode mode, String password) {
+    this(mode, password, SaltPolicy.PER_VALUE);
+  }
+
+  /**
+   * Creates a coordinator whose new encryptions draw their salt with the given policy.
+   *
+   * @param mode the operation mode used by the encryptors
+   * @param password the encryption password
+   * @param saltPolicy how the salt of each new {@code $AESv1$} value is drawn
+   */
+  public StringEncryptorCoordinator(OperationMode mode, String password, SaltPolicy saltPolicy) {
     this.v1Encryptor =
-        new StringEncryptorPbkdf2Sha256(new BytesEncryptorPbkdf2Sha256(mode, password));
+        new StringEncryptorPbkdf2Sha256(new BytesEncryptorPbkdf2Sha256(mode, password, saltPolicy));
     this.v2Encryptor =
         new StringEncryptorPbkdf2Sha512(new BytesEncryptorPbkdf2Sha512(mode, password));
     this.legacyEncryptor =

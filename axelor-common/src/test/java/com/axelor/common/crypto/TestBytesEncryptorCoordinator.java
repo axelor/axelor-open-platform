@@ -121,6 +121,28 @@ public class TestBytesEncryptorCoordinator {
     }
   }
 
+  @Test
+  void testSaltPolicy() {
+    final byte[] value = "Hello World!!!".getBytes();
+
+    // by default, each value draws its own salt
+    final BytesEncryptorCoordinator perValue = BytesEncryptorCoordinator.gcm(SECRET_KEY);
+    assertFalse(
+        Arrays.equals(
+            TestBytesEncryptorPbkdf2.saltOf(perValue.encrypt(value)),
+            TestBytesEncryptorPbkdf2.saltOf(perValue.encrypt(value))));
+
+    // with a shared salt, the values of the coordinator share it
+    final BytesEncryptorCoordinator shared =
+        new BytesEncryptorCoordinator(OperationMode.GCM, SECRET_KEY, SaltPolicy.SHARED);
+    final byte[] first = shared.encrypt(value);
+    final byte[] second = shared.encrypt(value);
+    assertArrayEquals(
+        TestBytesEncryptorPbkdf2.saltOf(first), TestBytesEncryptorPbkdf2.saltOf(second));
+    assertArrayEquals(value, shared.decrypt(first));
+    assertArrayEquals(value, shared.decrypt(second));
+  }
+
   @Nested
   @SuppressWarnings("deprecation")
   class GCM extends Base {

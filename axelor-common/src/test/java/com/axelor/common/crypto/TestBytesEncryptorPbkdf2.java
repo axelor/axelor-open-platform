@@ -17,11 +17,13 @@ import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import javax.crypto.SecretKey;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -122,7 +124,15 @@ public class TestBytesEncryptorPbkdf2 {
     final AtomicInteger derivations = new AtomicInteger();
 
     CountingEncryptor() {
-      super(OperationMode.GCM, SECRET_KEY);
+      this(DEFAULT_ITERATIONS, SaltPolicy.PER_VALUE);
+    }
+
+    CountingEncryptor(SaltPolicy saltPolicy) {
+      this(DEFAULT_ITERATIONS, saltPolicy);
+    }
+
+    CountingEncryptor(int iterations, SaltPolicy saltPolicy) {
+      super(OperationMode.GCM, SECRET_KEY, iterations, saltPolicy);
     }
 
     @Override
@@ -130,6 +140,13 @@ public class TestBytesEncryptorPbkdf2 {
       derivations.incrementAndGet();
       return super.newSecretKey(salt, iterationCount);
     }
+  }
+
+  /** Returns the salt stored in the header of an {@code $AESv1$} or {@code $AESv2$} value. */
+  static byte[] saltOf(byte[] encrypted) {
+    // prefix(7) + iterations(4) + salt_size(1) + iv_size(1)
+    final int saltSize = Byte.toUnsignedInt(encrypted[11]);
+    return Arrays.copyOfRange(encrypted, 13, 13 + saltSize);
   }
 
   @Test
@@ -196,6 +213,95 @@ public class TestBytesEncryptorPbkdf2 {
 
     // the threads that missed the key waited for the one deriving it
     assertEquals(1, reader.derivations.get());
+  }
+
+  @Test
+  void testSharedSaltDerivesKeyOnce() {
+    final CountingEncryptor encryptor = new CountingEncryptor(SaltPolicy.SHARED);
+
+    final List<byte[]> values = new ArrayList<>();
+    for (int i = 0; i < 5; i++) {
+      values.add(encryptor.encrypt(VALUE));
+    }
+
+    // one salt, so one key, for all the values
+    for (byte[] encrypted : values) {
+      assertArrayEquals(saltOf(values.getFirst()), saltOf(encrypted));
+      assertArrayEquals(VALUE, encryptor.decrypt(encrypted));
+    }
+    assertEquals(1, encryptor.derivations.get());
+
+    // but each value has its own IV
+    assertEquals(values.size(), values.stream().map(ByteBuffer::wrap).distinct().count());
+  }
+
+  @Test
+  void testSharedSaltRenewedAfterMaxUses() {
+    final CountingEncryptor encryptor = new CountingEncryptor(SaltPolicy.shared(3));
+
+    final List<ByteBuffer> salts = new ArrayList<>();
+    for (int i = 0; i < 7; i++) {
+      salts.add(ByteBuffer.wrap(saltOf(encryptor.encrypt(VALUE))));
+    }
+
+    // three values per salt: a, a, a, b, b, b, c
+    assertEquals(List.of(salts.get(0), salts.get(0), salts.get(0)), salts.subList(0, 3));
+    assertEquals(List.of(salts.get(3), salts.get(3), salts.get(3)), salts.subList(3, 6));
+    assertEquals(3, salts.stream().distinct().count());
+    assertEquals(3, encryptor.derivations.get());
+  }
+
+  @Test
+  void testSharedSaltNeverTakenMoreThanMaxUses() throws Exception {
+    final int maxUses = 10;
+    final int threads = 8;
+    final int perThread = 50;
+    final CountingEncryptor encryptor = new CountingEncryptor(1_000, SaltPolicy.shared(maxUses));
+
+    final ExecutorService pool = Executors.newFixedThreadPool(threads);
+    final List<byte[]> values = new ArrayList<>();
+    try {
+      final CountDownLatch start = new CountDownLatch(1);
+      final List<Future<List<byte[]>>> results = new ArrayList<>();
+      for (int i = 0; i < threads; i++) {
+        results.add(
+            pool.submit(
+                () -> {
+                  start.await();
+                  final List<byte[]> encrypted = new ArrayList<>();
+                  for (int j = 0; j < perThread; j++) {
+                    encrypted.add(encryptor.encrypt(VALUE));
+                  }
+                  return encrypted;
+                }));
+      }
+      start.countDown();
+      for (Future<List<byte[]>> result : results) {
+        values.addAll(result.get());
+      }
+    } finally {
+      pool.shutdownNow();
+    }
+
+    // each salt is taken exactly maxUses times, even when threads race to renew it
+    final Map<ByteBuffer, Long> uses =
+        values.stream()
+            .collect(Collectors.groupingBy(v -> ByteBuffer.wrap(saltOf(v)), Collectors.counting()));
+    assertEquals(threads * perThread / maxUses, uses.size());
+    uses.values().forEach(count -> assertEquals(maxUses, count.longValue()));
+    assertEquals(uses.size(), encryptor.derivations.get());
+
+    for (byte[] encrypted : values) {
+      assertArrayEquals(VALUE, encryptor.decrypt(encrypted));
+    }
+  }
+
+  @Test
+  void testEachEncryptorDrawsItsOwnSharedSalt() {
+    final byte[] first = new CountingEncryptor(SaltPolicy.SHARED).encrypt(VALUE);
+    final byte[] second = new CountingEncryptor(SaltPolicy.SHARED).encrypt(VALUE);
+
+    assertFalse(Arrays.equals(saltOf(first), saltOf(second)));
   }
 
   @Nested
