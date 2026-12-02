@@ -1,0 +1,7 @@
+---
+title: Fix the broken separator under the header of a frameless collapsible panel
+type: fix
+description: |
+  On a panel without frame, such as a panel nested in another one, the separator under the header was drawn under each
+  header item. With a collapse toggle or a panel menu, it was split in several segments, with a gap between them and a
+  small vertical offset. The separator is now a single line drawn under the whole header.

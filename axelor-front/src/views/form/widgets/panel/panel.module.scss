@@ -36,10 +36,14 @@
     > div:nth-child(2) > div > div {
       padding-top: 0.5rem;
     }
+    > div:first-child > div {
+      border-bottom: 1px solid var(--bs-border-color);
+      border-bottom-left-radius: 0;
+      border-bottom-right-radius: 0;
+    }
     > div:first-child > div > div {
       padding-left: 0;
       padding-right: 0;
-      border-bottom: 1px solid var(--bs-border-color);
     }
   }
   &:not(.hasHeader) {
