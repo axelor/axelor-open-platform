@@ -1201,11 +1201,16 @@ public class Resource<T extends Model> {
                         .collect(Collectors.toList());
               } else if (value instanceof Model modelValue) {
                 final Class<? extends Model> modelClass = EntityHelper.getEntityClass(modelValue);
+                final Map<String, Object> reference;
                 if (jpaSecurity.isPermitted(JpaSecurity.CAN_READ, modelClass, modelValue.getId())) {
-                  value = toMap(value, filterPermitted(value, names));
+                  reference = toMap(value, filterPermitted(value, names));
                 } else {
-                  value = toMap(value, "id");
+                  reference = toMap(value, "id");
                 }
+                if (reference.containsKey("version")) {
+                  reference.put("$version", reference.remove("version"));
+                }
+                value = reference;
                 if (old instanceof Map map) {
                   value = mergeMaps((Map) value, map);
                 }
