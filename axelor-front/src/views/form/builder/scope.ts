@@ -4,7 +4,6 @@ import { atom, useAtomValue } from "jotai";
 import { selectAtom, useAtomCallback } from "jotai/utils";
 import isEqual from "lodash/isEqual";
 import isNumber from "lodash/isNumber";
-import setDeep from "lodash/set";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAsyncEffect } from "@/hooks/use-async-effect";
@@ -12,7 +11,11 @@ import {
   EvalContextOptions,
   createEvalContext,
 } from "@/hooks/use-parser/context";
-import { isCleanDummy, updateRecord } from "@/services/client/data-utils";
+import {
+  isCleanDummy,
+  setEditableValue,
+  updateRecord,
+} from "@/services/client/data-utils";
 import { DataContext, DataRecord } from "@/services/client/data.types";
 import { Schema, View } from "@/services/client/meta.types";
 import { toKebabCase } from "@/utils/names";
@@ -608,7 +611,7 @@ function useActionValue({
     useAtomCallback(
       useCallback(
         (get, set, data) => {
-          const { record } = get(formAtom);
+          const { record, meta } = get(formAtom);
           const { target, op } = data;
           let newRecord = record;
           let value = data.value;
@@ -623,13 +626,18 @@ function useActionValue({
                 const fieldName = target.split(".")[0];
                 const field = findItem(fieldName);
                 if (field && isCollection(field)) {
+                  const path = target.slice(fieldName.length + 1);
                   draft[fieldName]?.forEach?.((item: DataRecord) => {
-                    setDeep(item, target.slice(fieldName.length + 1), value);
+                    setEditableValue(item, path, value, (name) =>
+                      findViewItem(meta, `${fieldName}.${name}`),
+                    );
                   });
                   return draft;
                 }
               }
-              setDeep(draft, target, value);
+              setEditableValue(draft, target, value, (name) =>
+                findViewItem(meta, name),
+              );
             });
           }
 
@@ -644,7 +652,12 @@ function useActionValue({
               return found ? { ...x, ...found } : x;
             });
             newRecord = produce(record, (draft) => {
-              setDeep(draft, target, [...curItems, ...newItems]);
+              setEditableValue(
+                draft,
+                target,
+                [...curItems, ...newItems],
+                (name) => findViewItem(meta, name),
+              );
             });
           }
 
@@ -652,10 +665,11 @@ function useActionValue({
             const items: DataRecord[] = record[target] ?? [];
             const records = Array.isArray(value) ? value : [value];
             newRecord = produce(record, (draft) => {
-              setDeep(
+              setEditableValue(
                 draft,
                 target,
                 items.filter((item) => records.every((x) => item.id !== x.id)),
+                (name) => findViewItem(meta, name),
               );
             });
           }

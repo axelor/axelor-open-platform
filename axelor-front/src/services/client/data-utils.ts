@@ -130,12 +130,245 @@ export function diff(a: DataRecord, b: DataRecord): DataRecord {
   return result;
 }
 
+/**
+ * Make `equals` compare a record by its contents even when it has no version:
+ * compact() would take it as a reference and compare its id only.
+ */
+function withContents(value: DataRecord) {
+  return value?.version === undefined ? { ...value, version: null } : value;
+}
+
 function toCompact(value: DataRecord | null | undefined) {
   if (!value) return value;
   if (value.version === undefined) return value;
   if (!value.id) return value;
   const { version: $version, ...rest } = value;
   return { ...rest, $version };
+}
+
+/**
+ * Gives a reference value its version, so that the changes made to it through
+ * its editor are applied by the save request (it is otherwise sent as a
+ * reference, with $version only).
+ */
+export function toEditable<T extends DataRecord | null | undefined>(
+  value: T,
+): T {
+  if (!value || (value.id ?? 0) <= 0) return value;
+  if (!isNil(value.version) || isNil(value.$version)) return value;
+  return { ...value, version: value.$version };
+}
+
+function isEditorReference(item?: Schema): item is Schema {
+  return Boolean(item && isReferenceField(item) && item.editor);
+}
+
+/**
+ * Whether the given values hold a value for an editor reference, also in the
+ * rows of collections: references compare by id, so a change in it isn't seen
+ * by `equals`.
+ */
+function hasEditorValues(
+  values: DataRecord,
+  findItem?: (fieldName: string) => Schema | undefined,
+): boolean {
+  if (!findItem) return false;
+  return Object.entries(values).some(([key, value]) => {
+    if (isPlainObject(value)) return isEditorReference(findItem(key));
+    if (Array.isArray(value)) {
+      const findRowItem = (name: string) => findItem(`${key}.${name}`);
+      return value.some(
+        (item) => isPlainObject(item) && hasEditorValues(item, findRowItem),
+      );
+    }
+    return false;
+  });
+}
+
+/**
+ * Whether the record, as saved, is changed in the new value: the referenced
+ * record is then updated by the save, whether the change makes the form dirty
+ * or not. Fields the editor doesn't show count as well (e.g. set by an action),
+ * but not its dummy fields and the internal state.
+ */
+export function isRecordEdited(
+  record: DataRecord,
+  value: DataRecord,
+  fields: Record<string, Property> = {},
+  dummies: string[] = [],
+) {
+  const names = new Set([
+    ...Object.keys(record ?? {}),
+    ...Object.keys(value ?? {}),
+  ]);
+  return [...names].some((name) => {
+    if (["id", "version", "selected"].includes(name)) return false;
+    if (/^[$_]/.test(name) || dummies.includes(name)) return false;
+    const a = record?.[name];
+    const b = value?.[name];
+    if (isNil(a) && isNil(b)) return false;
+    if (fields[name]?.json) return !isEqual(toJSON(a), toJSON(b));
+    return !equals(a, b);
+  });
+}
+
+/**
+ * Names of the items of an editor that aren't fields of its model: its dummy
+ * fields, whose values aren't saved with the record.
+ */
+export function getEditorDummies(
+  items: Schema[] = [],
+  fields: Record<string, Property> = {},
+): string[] {
+  return items.flatMap((item) => [
+    ...(item.name && !fields[item.name] ? [item.name] : []),
+    ...(item.type !== "panel-related"
+      ? getEditorDummies(item.items, fields)
+      : []),
+  ]);
+}
+
+/**
+ * Whether the value of the given name is saved with the record of an editor
+ * reference: not a dummy field of its editor, nor the internal state.
+ */
+function isSavedField(item: Schema, name: string) {
+  if (/^[$_]/.test(name)) return false;
+  const fields = item.editor?.fields ?? item.fields;
+  return !getEditorDummies(item.editor?.items, fields).includes(name);
+}
+
+/**
+ * Whether the record of an editor reference is changed in the new value (see
+ * `isRecordEdited`), with the fields and dummy fields of its editor.
+ */
+function isReferenceEdited(item: Schema, prev: DataRecord, next: DataRecord) {
+  const fields = item.editor?.fields ?? item.fields;
+  return isRecordEdited(
+    next,
+    prev,
+    fields,
+    getEditorDummies(item.editor?.items, fields),
+  );
+}
+
+/**
+ * Gives their version to the editor references holding the given dotted field
+ * path, innermost first, when a value under them is changed (e.g. by an
+ * action), so that the save request applies the change. A change to a dummy
+ * field doesn't change the record holding it, nor those holding that one.
+ */
+export function toEditableReferences(
+  record: DataRecord,
+  path: string,
+  findItem?: (fieldName: string) => Schema | undefined,
+) {
+  const names = path.split(".");
+  for (let i = names.length - 1; i > 0; i--) {
+    const name = names.slice(0, i).join(".");
+    const item = findItem?.(name);
+    if (!isEditorReference(item)) continue;
+    if (!isSavedField(item, names[i])) return;
+    setObjValue(record, name, toEditable(getObjValue(record, name)));
+  }
+}
+
+/**
+ * Applies `toEditableValue` to the fields of the given record value.
+ */
+function toEditableFields(
+  prev: DataRecord,
+  value: DataRecord,
+  path: string,
+  findItem?: (fieldName: string) => Schema | undefined,
+) {
+  return Object.entries(value).reduce((acc, [key, nested]) => {
+    const next = toEditableValue(prev[key], nested, `${path}.${key}`, findItem);
+    return next === nested ? acc : { ...acc, [key]: next };
+  }, value);
+}
+
+/**
+ * Gives its version to a value replacing the same record of an editor
+ * reference when its values are changed, also in the editor references it
+ * holds, and in the rows of a collection replacing the same rows (another
+ * record is a selection, kept as a reference).
+ */
+function toEditableValue(
+  prev: unknown,
+  value: unknown,
+  path: string,
+  findItem?: (fieldName: string) => Schema | undefined,
+): unknown {
+  if (Array.isArray(value)) {
+    if (!Array.isArray(prev)) return value;
+    const rows = value.map((row) => {
+      const found =
+        isPlainObject(row) && row.id
+          ? prev.find((x) => x?.id === row.id)
+          : undefined;
+      return found ? toEditableFields(found, row, path, findItem) : row;
+    });
+    return rows.some((row, i) => row !== value[i]) ? rows : value;
+  }
+
+  const item = findItem?.(path);
+  if (
+    !isEditorReference(item) ||
+    !isPlainObject(prev) ||
+    !isPlainObject(value) ||
+    !value.id ||
+    prev.id !== value.id
+  ) {
+    return value;
+  }
+
+  // nested editor references first: a changed one compares by id only
+  const result = toEditableFields(prev, value, path, findItem);
+
+  // Replacing the same record must keep earlier edits eligible for saving.
+  if (prev.version != null) {
+    return { ...result, version: result.version ?? prev.version };
+  }
+
+  const edited =
+    result !== value ||
+    isReferenceEdited(
+      item,
+      Object.fromEntries(Object.keys(value).map((k) => [k, prev[k]])),
+      value,
+    );
+
+  return edited
+    ? toEditable({
+        ...result,
+        $version: result.$version ?? prev.version ?? prev.$version,
+      })
+    : value;
+}
+
+/**
+ * Sets the value at the given dotted path and, when it changes, gives their
+ * version to the editor references holding it (see `toEditableReferences`)
+ * and to the changed editor references it replaces (see `toEditableValue`).
+ */
+export function setEditableValue(
+  record: DataRecord,
+  path: string,
+  value: unknown,
+  findItem?: (fieldName: string) => Schema | undefined,
+) {
+  const prev = getObjValue(record, path);
+  if (isEqual(prev, value)) {
+    setObjValue(record, path, value);
+    return;
+  }
+  setObjValue(record, path, toEditableValue(prev, value, path, findItem));
+  // A dummy-only replacement stays a reference to the same id. Promote
+  // ancestors only if the prepared value changes what will be saved.
+  if (!equals(prev, getObjValue(record, path))) {
+    toEditableReferences(record, path, findItem);
+  }
 }
 
 function updateItem(item: DataRecord) {
@@ -224,7 +457,12 @@ export function updateRecord(
 
   source = updateItem(source);
 
-  if (equals(target, source)) {
+  // references compare by id: a changed editor value would look the same,
+  // and so would the target itself when it's an editor's reference
+  if (
+    !hasEditorValues(source, findItem) &&
+    equals(withContents(target), withContents(source))
+  ) {
     return target;
   }
 
@@ -265,9 +503,9 @@ export function updateRecord(
       // get parentField
       const fieldName = key.split(".").slice(0, -1).join(".");
       const viewItem = findItem?.(fieldName);
-      if (viewItem && isReferenceField(viewItem) && viewItem?.editor) {
+      if (isEditorReference(viewItem)) {
         result = produce(result, (draft) => {
-          setObjValue(draft, key, value);
+          setEditableValue(draft, key, value, findItem);
         });
         changed = true;
       }
@@ -280,6 +518,7 @@ export function updateRecord(
     }
 
     let isSelectedChanged = false;
+    let isDummyChanged = false;
 
     if (Array.isArray(value)) {
       const curr: DataRecord[] = result[key] ?? [];
@@ -292,7 +531,14 @@ export function updateRecord(
           if (found._changed) {
             item = { ...item, _changed: false, _original: undefined };
           }
-          let newItem = updateRecord(found, item, fields);
+          let newItem = updateRecord(
+            found,
+            item,
+            fields,
+            findItem && {
+              findItem: (name: string) => findItem(`${key}.${name}`),
+            },
+          );
           if (found.selected !== item.selected) {
             newItem = { ...newItem, selected: item.selected };
             isSelectedChanged = true;
@@ -309,8 +555,31 @@ export function updateRecord(
     if (isPlainObject(value)) {
       const curr: DataRecord = result[key] ?? {};
       if (curr.id === value.id) {
-        if (curr.version! >= 0) {
-          newValue = updateRecord(curr, value, fields);
+        const viewItem = findItem?.(key);
+        const editable = isEditorReference(viewItem) ? toEditable(curr) : curr;
+        if (editable.version! >= 0) {
+          const updated = updateRecord(
+            editable,
+            value,
+            fields,
+            findItem && {
+              findItem: (name: string) => findItem(`${key}.${name}`),
+            },
+          );
+          if (updated === editable) {
+            newValue = curr;
+          } else if (
+            editable !== curr &&
+            isEditorReference(viewItem) &&
+            !isReferenceEdited(viewItem, curr, updated)
+          ) {
+            // only dummy fields changed: still a reference, which compares by id
+            const { version: _version, ...rest } = updated;
+            newValue = rest;
+            isDummyChanged = true;
+          } else {
+            newValue = updated;
+          }
         } else {
           // update nested-editor values?
           newValue = { ...curr, $updatedValues: value };
@@ -320,7 +589,8 @@ export function updateRecord(
       }
     }
 
-    const isChanged = key !== "selected" && !equals(result[key], newValue);
+    const isChanged =
+      key !== "selected" && (isDummyChanged || !equals(result[key], newValue));
     if (isChanged || isSelectedChanged) {
       changed = changed || isChanged;
       result = { ...result, [key]: newValue };

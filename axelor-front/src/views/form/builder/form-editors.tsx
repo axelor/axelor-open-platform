@@ -1,13 +1,12 @@
 import { Box, clsx } from "@axelor/ui";
 import { ScopeProvider } from "bunshi/react";
-import { SetStateAction, atom, useAtom, useAtomValue, useSetAtom } from "jotai";
+import { SetStateAction, atom, useAtomValue, useSetAtom } from "jotai";
 import { selectAtom, useAtomCallback } from "jotai/utils";
 import { atomFamily } from "jotai-family";
 import filter from "lodash/filter";
 import cloneDeep from "lodash/cloneDeep";
 import getObjValue from "lodash/get";
 import isEqual from "lodash/isEqual";
-import isNumber from "lodash/isNumber";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { MaterialIcon } from "@axelor/ui/icons/material-icon";
@@ -16,6 +15,11 @@ import { useAsyncEffect } from "@/hooks/use-async-effect";
 import { useEditor, useEditorInTab, useSelector, isPopupMaximized } from "@/hooks/use-relation";
 import { usePermitted } from "@/hooks/use-permitted";
 import { DataStore } from "@/services/client/data-store";
+import {
+  getEditorDummies,
+  isRecordEdited,
+  toEditable,
+} from "@/services/client/data-utils";
 import { DataRecord } from "@/services/client/data.types";
 import { i18n } from "@/services/client/i18n";
 import { ViewData } from "@/services/client/meta";
@@ -296,28 +300,6 @@ function ReferenceEditor({ editor, fields, ...props }: FormEditorProps) {
   const canSelect = hasButton("select");
   const canView = hasValue && hasButton("view");
 
-  const [shouldSyncVersion, syncVersion] = useAtom(
-    useMemo(
-      () =>
-        atom(
-          (get) => {
-            const value = get(valueAtom);
-            const { $version, version } = value || {};
-            return isNumber($version) && version === undefined;
-          },
-          (get, set) => {
-            const value = get(valueAtom);
-            value &&
-              set(valueAtom, {
-                ...value,
-                version: value.version ?? value.$version,
-              });
-          },
-        ),
-      [valueAtom],
-    ),
-  );
-
   const icons: boolean | string[] = useMemo(() => {
     const showIcons = String(schema.showIcons || "");
     if (!showIcons || showIcons === "true") return true;
@@ -475,12 +457,6 @@ function ReferenceEditor({ editor, fields, ...props }: FormEditorProps) {
       )}
     </div>
   );
-
-  useEffect(() => {
-    if (shouldSyncVersion) {
-      syncVersion();
-    }
-  }, [shouldSyncVersion, syncVersion]);
 
   return (
     <FieldControl
@@ -995,6 +971,12 @@ const RecordEditor = memo(function RecordEditor({
     [meta, parent],
   );
 
+  // values of the editor's dummy fields aren't saved with the record
+  const dummies = useMemo(
+    () => getEditorDummies(editor.items, fields),
+    [editor, fields],
+  );
+
   const [loaded, setLoaded] = useState<DataRecord>({});
   const checkInvalidRef = useRef<() => void>(null);
 
@@ -1092,6 +1074,11 @@ const RecordEditor = memo(function RecordEditor({
           );
         }
 
+        // an edit through the editor updates the referenced record
+        if (isRecordEdited(record, value, fields, dummies)) {
+          record = toEditable(record);
+        }
+
         set(
           valueAtom,
           isEqual(record, EMPTY_RECORD) ? null : record,
@@ -1102,7 +1089,7 @@ const RecordEditor = memo(function RecordEditor({
         checkInvalidRef.current?.();
       },
     );
-  }, [editorFormAtom, loaded, parent, schema, valueAtom]);
+  }, [dummies, editorFormAtom, fields, loaded, parent, schema, valueAtom]);
   /* eslint-enable react-hooks/refs */
 
   const { formAtom, actionHandler, actionExecutor, recordHandler } =
