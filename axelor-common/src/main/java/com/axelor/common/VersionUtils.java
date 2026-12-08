@@ -4,6 +4,7 @@
  */
 package com.axelor.common;
 
+import java.io.InputStream;
 import java.security.CodeSource;
 import java.util.jar.JarInputStream;
 import java.util.jar.Manifest;
@@ -93,7 +94,8 @@ public final class VersionUtils {
       CodeSource codeSource = VersionUtils.class.getProtectionDomain().getCodeSource();
       String urlStr = codeSource.getLocation() == null ? "" : codeSource.getLocation().toString();
       if (urlStr.startsWith("file:/") && urlStr.endsWith(".jar")) {
-        try (JarInputStream jar = new JarInputStream(codeSource.getLocation().openStream())) {
+        try (InputStream is = codeSource.getLocation().openStream();
+            JarInputStream jar = new JarInputStream(is)) {
           Manifest manifest = jar.getManifest();
           buildDate = manifest.getMainAttributes().getValue("Build-Date");
           gitHash = manifest.getMainAttributes().getValue("Implementation-Build");

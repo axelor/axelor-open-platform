@@ -7,6 +7,7 @@ package com.axelor.gradle.tasks;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
@@ -73,7 +74,8 @@ public abstract class AbstractRunTask extends JavaExec {
             .map(Object::toString)
             .collect(Collectors.joining(" ")));
 
-    try (JarOutputStream jos = new JarOutputStream(new FileOutputStream(manifestJar), manifest)) {
+    try (OutputStream fos = new FileOutputStream(manifestJar);
+        JarOutputStream jos = new JarOutputStream(fos, manifest)) {
       return manifestJar;
     } catch (IOException e) {
       throw new GradleException("Unexpected error occurred.", e);
