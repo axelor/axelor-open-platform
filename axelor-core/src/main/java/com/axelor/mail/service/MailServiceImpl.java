@@ -66,6 +66,7 @@ import jakarta.mail.search.FlagTerm;
 import jakarta.mail.search.SearchTerm;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -595,7 +596,10 @@ public class MailServiceImpl implements MailService, MailConstants {
     final MetaFiles files = Beans.get(MetaFiles.class);
     for (DataSource ds : parser.getAttachments()) {
       log.info("attaching file: {}", ds.getName());
-      final MetaFile file = files.upload(ds.getInputStream(), ds.getName());
+      final MetaFile file;
+      try (InputStream in = ds.getInputStream()) {
+        file = files.upload(in, ds.getName());
+      }
       final MetaAttachment attachment = files.attach(file, message);
       attachments.save(attachment);
     }
@@ -621,36 +625,52 @@ public class MailServiceImpl implements MailService, MailConstants {
 
     // open as READ_WRITE to mark messages as seen
     inbox.open(Folder.READ_WRITE);
+    Throwable primary = null;
+    try {
+      // find all unseen messages
+      final FlagTerm unseen = new FlagTerm(new Flags(Flags.Flag.SEEN), false);
+      final FlagTerm flagged = new FlagTerm(new Flags("fetched"), false);
+      final SearchTerm term = new AndTerm(unseen, flagged);
 
-    // find all unseen messages
-    final FlagTerm unseen = new FlagTerm(new Flags(Flags.Flag.SEEN), false);
-    final FlagTerm flagged = new FlagTerm(new Flags("fetched"), false);
-    final SearchTerm term = new AndTerm(unseen, flagged);
+      final FetchProfile profile = new FetchProfile();
+      final Message[] messages = inbox.search(term);
 
-    final FetchProfile profile = new FetchProfile();
-    final Message[] messages = inbox.search(term);
+      profile.add(FetchProfile.Item.ENVELOPE);
 
-    profile.add(FetchProfile.Item.ENVELOPE);
+      // actually fetch the messages
+      inbox.fetch(messages, profile);
 
-    // actually fetch the messages
-    inbox.fetch(messages, profile);
+      int count = 0;
+      for (Message message : messages) {
+        if (message instanceof MimeMessage mimeMessage) {
+          final MailMessage entity = messageReceived(mimeMessage);
+          if (entity != null) {
+            repo.save(entity);
+            count += 1;
+          } else {
+            message.setFlag(Flags.Flag.SEEN, false);
+            message.setFlags(new Flags("fetched"), true);
+          }
+        }
+      }
 
-    int count = 0;
-    for (Message message : messages) {
-      if (message instanceof MimeMessage mimeMessage) {
-        final MailMessage entity = messageReceived(mimeMessage);
-        if (entity != null) {
-          repo.save(entity);
-          count += 1;
-        } else {
-          message.setFlag(Flags.Flag.SEEN, false);
-          message.setFlags(new Flags("fetched"), true);
+      log.debug("Fetched {} emails from: {}", count, store.getURLName());
+    } catch (Throwable t) {
+      primary = t;
+      throw t;
+    } finally {
+      if (inbox.isOpen()) {
+        try {
+          inbox.close(false);
+        } catch (MessagingException | RuntimeException | Error closeEx) {
+          if (primary != null) {
+            primary.addSuppressed(closeEx);
+          } else {
+            throw closeEx;
+          }
         }
       }
     }
-
-    log.debug("Fetched {} emails from: {}", count, store.getURLName());
-    inbox.close(false);
   }
 
   @Override
