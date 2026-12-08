@@ -76,8 +76,7 @@ class DataLoader extends AbstractLoader {
   }
 
   private boolean isConfig(File file, Pattern pattern) {
-    try {
-      Reader reader = new FileReader(file);
+    try (Reader reader = new FileReader(file)) {
       LineReader lines = new LineReader(reader);
       String line = null;
       while ((line = lines.readLine()) != null) {
@@ -85,7 +84,6 @@ class DataLoader extends AbstractLoader {
           return true;
         }
       }
-      reader.close();
     } catch (IOException e) {
       LOG.error(e.getMessage(), e);
     }

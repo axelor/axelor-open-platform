@@ -63,7 +63,8 @@ public class ImageTool {
 
   private static byte[] getBytes(String filePath, boolean cache) throws IOException {
     Store store = FileStoreFactory.getStore();
-    InputStream stream = store.getStream(filePath, cache);
-    return IOUtils.toByteArray(stream);
+    try (InputStream stream = store.getStream(filePath, cache)) {
+      return IOUtils.toByteArray(stream);
+    }
   }
 }

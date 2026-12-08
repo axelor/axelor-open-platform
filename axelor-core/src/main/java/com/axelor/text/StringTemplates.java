@@ -395,7 +395,9 @@ public class StringTemplates implements Templates {
 
   @Override
   public Template from(File file) throws IOException {
-    return from(new FileReader(file));
+    try (Reader reader = new FileReader(file)) {
+      return from(reader);
+    }
   }
 
   @Override

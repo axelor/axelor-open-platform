@@ -24,6 +24,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -31,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 @GuiceModules({S3CacheTest.S3CacheTestModule.class})
 public class S3CacheTest extends JpaTest {
@@ -75,8 +77,10 @@ public class S3CacheTest extends JpaTest {
 
   protected File getTestFile(String name) throws IOException {
     File file = TempFiles.createTempFile().toFile();
-    InputStream inputStream = ResourceUtils.getResource("com/axelor/files/" + name).openStream();
-    FileUtils.write(file, inputStream);
+    try (InputStream inputStream =
+        ResourceUtils.getResource("com/axelor/files/" + name).openStream()) {
+      FileUtils.write(file, inputStream);
+    }
     return file;
   }
 
@@ -161,6 +165,52 @@ public class S3CacheTest extends JpaTest {
     assertEquals(2, cache.size());
     cache.clear();
     assertTrue(cache.isEmpty());
+  }
+
+  @Test
+  void putClosesSourceAndTruncatesOnOverwrite(@TempDir Path tempDir) throws IOException {
+    S3Cache cache = S3Cache.getInstance();
+    Path longer = tempDir.resolve("longer.txt");
+    Path shorter = tempDir.resolve("shorter.txt");
+    Files.writeString(longer, "the long previous content", StandardCharsets.UTF_8);
+    Files.writeString(shorter, "tiny", StandardCharsets.UTF_8);
+
+    cache.put(longer.toFile(), "overwrite.txt");
+    assertEquals(
+        "the long previous content",
+        Files.readString(getCacheFile("overwrite.txt"), StandardCharsets.UTF_8));
+    assertNotOpenInProcFd(longer);
+    Files.delete(longer);
+
+    cache.put(shorter.toFile(), "overwrite.txt");
+    assertEquals("tiny", Files.readString(getCacheFile("overwrite.txt"), StandardCharsets.UTF_8));
+    assertNotOpenInProcFd(shorter);
+    Files.delete(shorter);
+
+    assertTrue(cache.remove("overwrite.txt"));
+    assertFalse(Files.exists(getCacheFile("overwrite.txt")));
+  }
+
+  // Linux-only FD check; Windows still fails Files.delete() on open handles.
+  private static void assertNotOpenInProcFd(Path path) throws IOException {
+    Path procFd = Path.of("/proc/self/fd");
+    if (!Files.isDirectory(procFd)) {
+      return;
+    }
+    String targetPath = path.toRealPath().toString();
+    try (var fds = Files.list(procFd)) {
+      boolean stillOpen =
+          fds.anyMatch(
+              fd -> {
+                try {
+                  String link = Files.readSymbolicLink(fd).toString();
+                  return link.equals(targetPath) || link.equals(targetPath + " (deleted)");
+                } catch (IOException e) {
+                  return false;
+                }
+              });
+      assertFalse(stillOpen, "File descriptor leaked for " + targetPath);
+    }
   }
 
   @Test

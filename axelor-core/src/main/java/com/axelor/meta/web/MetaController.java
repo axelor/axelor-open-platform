@@ -281,7 +281,8 @@ public class MetaController {
     final List<String[]> items = new ArrayList<>();
     final CSVFile csv = CSVFile.DEFAULT.withFirstRecordAsHeader();
 
-    try (CSVParser csvParser = csv.parse(file.openStream(), StandardCharsets.UTF_8)) {
+    try (InputStream is = file.openStream();
+        CSVParser csvParser = csv.parse(is, StandardCharsets.UTF_8)) {
       for (CSVRecord record : csvParser) {
 
         if (CSVFile.isEmpty(record)) {

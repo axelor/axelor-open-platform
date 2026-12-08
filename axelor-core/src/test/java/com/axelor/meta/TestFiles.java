@@ -89,20 +89,29 @@ public class TestFiles extends MetaTest {
     Files.write(tmp2, "World...".getBytes());
 
     // attach 1st file, it should create a parent dms directory
-    DMSFile dms1 = files.attach(new FileInputStream(tmp1.toFile()), "dms-test1", contact);
+    final DMSFile dms1;
+    try (var in = new FileInputStream(tmp1.toFile())) {
+      dms1 = files.attach(in, "dms-test1", contact);
+    }
 
     assertNotNull(dms1);
     assertNotNull(dms1.getParent());
 
     // attach 2nd file, it should re-user existing parent dms directory
-    DMSFile dms2 = files.attach(new FileInputStream(tmp2.toFile()), "dms-test2", contact);
+    final DMSFile dms2;
+    try (var in = new FileInputStream(tmp2.toFile())) {
+      dms2 = files.attach(in, "dms-test2", contact);
+    }
 
     assertNotNull(dms2);
     assertNotNull(dms2.getParent());
     assertEquals(dms1.getParent(), dms2.getParent());
 
     // attach 2nd file again, it should create new file with name "dms-test2-1"
-    DMSFile dms3 = files.attach(new FileInputStream(tmp2.toFile()), "dms-test2", contact);
+    final DMSFile dms3;
+    try (var in = new FileInputStream(tmp2.toFile())) {
+      dms3 = files.attach(in, "dms-test2", contact);
+    }
 
     assertNotNull(dms3);
     assertEquals("dms-test2-1", dms3.getMetaFile().getFilePath());

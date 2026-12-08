@@ -109,8 +109,8 @@ public class S3Cache {
   }
 
   public File put(File file, String fileName) {
-    try {
-      return put(new FileInputStream(file), fileName);
+    try (InputStream in = new FileInputStream(file)) {
+      return put(in, fileName);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

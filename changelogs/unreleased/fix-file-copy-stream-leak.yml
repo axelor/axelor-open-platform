@@ -1,5 +1,5 @@
 ---
-title: Close leaked file streams in `FileUtils`
+title: Close leaked file streams in `FileUtils` and other modules
 type: fix
 description: |
   `FileUtils.copyFile` and `FileUtils.copyPath` left their input streams open.
@@ -7,3 +7,6 @@ description: |
   failed when appending to a missing file. Both copy methods now close their
   input streams, and `FileUtils.write` truncates on overwrite and creates the
   file on append.
+
+  Stream and connection leaks are also fixed in `S3Cache`, CSV imports,
+  templates, mail fetching, `ActionWS`, and web uploads.
