@@ -4,6 +4,7 @@
  */
 package com.axelor.common;
 
+import static com.axelor.common.FdAssertions.assertNotOpenInProcFd;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -367,27 +368,5 @@ public class TestFileUtils {
     assertThrows(IOException.class, () -> FileUtils.copyPath(source, directory));
     assertTrue(Files.isDirectory(directory));
     assertNotOpenInProcFd(source);
-  }
-
-  // Linux-only FD check; Windows still fails Files.delete() on open handles.
-  private static void assertNotOpenInProcFd(Path path) throws IOException {
-    Path procFd = Path.of("/proc/self/fd");
-    if (!Files.isDirectory(procFd)) {
-      return;
-    }
-    String targetPath = path.toRealPath().toString();
-    try (var fds = Files.list(procFd)) {
-      boolean stillOpen =
-          fds.anyMatch(
-              fd -> {
-                try {
-                  String link = Files.readSymbolicLink(fd).toString();
-                  return link.equals(targetPath) || link.equals(targetPath + " (deleted)");
-                } catch (IOException e) {
-                  return false;
-                }
-              });
-      assertFalse(stillOpen, "File descriptor leaked for " + targetPath);
-    }
   }
 }

@@ -210,7 +210,8 @@ public class CSVImporter implements Importer {
    * @throws ClassNotFoundException
    */
   private void process(CSVInput input, File file) throws IOException, ClassNotFoundException {
-    try (final Reader reader = newReader(new FileInputStream(file))) {
+    try (final InputStream in = new FileInputStream(file);
+        final Reader reader = newReader(in)) {
       this.process(input, reader);
     }
   }

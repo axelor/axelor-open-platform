@@ -4,18 +4,24 @@
  */
 package com.axelor.common;
 
+import static com.axelor.common.FdAssertions.assertNotOpenInProcFd;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import com.axelor.common.csv.CSVFile;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 public class TestCSVFileUtils {
 
@@ -58,6 +64,19 @@ public class TestCSVFileUtils {
         fail("Headers are not same");
       }
     }
+  }
+
+  @Test
+  void testParseClosesFileWhenParserCreationFails(@TempDir Path tempDir) throws IOException {
+    // CSVFormat.DEFAULT does not allow missing column names, so reading the header fails
+    Path file = tempDir.resolve("missing-header.csv");
+    Files.writeString(file, "a,,b\n1,2,3\n", StandardCharsets.UTF_8);
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CSVFile.DEFAULT.withFirstRecordAsHeader().parse(file.toFile()));
+
+    assertNotOpenInProcFd(file);
   }
 
   private CSVParser parse(String fileName) throws IOException {

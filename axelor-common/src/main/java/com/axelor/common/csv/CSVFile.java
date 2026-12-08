@@ -79,7 +79,17 @@ public final class CSVFile {
   }
 
   public CSVParser parse(File in, Charset charset) throws IOException {
-    return parse(new FileInputStream(in), charset);
+    FileInputStream fis = new FileInputStream(in);
+    try {
+      return parse(fis, charset);
+    } catch (IOException | RuntimeException | Error e) {
+      try {
+        fis.close();
+      } catch (IOException suppressed) {
+        e.addSuppressed(suppressed);
+      }
+      throw e;
+    }
   }
 
   public CSVPrinter write(Writer out) throws IOException {
@@ -91,7 +101,17 @@ public final class CSVFile {
   }
 
   public CSVPrinter write(File out, Charset charset) throws IOException {
-    return write(new FileOutputStream(out), charset);
+    FileOutputStream fos = new FileOutputStream(out);
+    try {
+      return write(fos, charset);
+    } catch (IOException | RuntimeException | Error e) {
+      try {
+        fos.close();
+      } catch (IOException suppressed) {
+        e.addSuppressed(suppressed);
+      }
+      throw e;
+    }
   }
 
   public CSVPrinter write(File out) throws IOException {
@@ -99,11 +119,9 @@ public final class CSVFile {
   }
 
   public void parse(File in, Consumer<CSVParser> task) throws IOException {
-    parse(
-        new InputStreamReader(
-            BOMInputStream.builder().setInputStream(new FileInputStream(in)).get(),
-            StandardCharsets.UTF_8),
-        task);
+    try (CSVParser parser = parse(in)) {
+      task.accept(parser);
+    }
   }
 
   public void parse(Reader in, Consumer<CSVParser> task) throws IOException {
