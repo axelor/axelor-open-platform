@@ -73,7 +73,6 @@ import jakarta.ws.rs.core.Response.Status;
 import jakarta.ws.rs.core.StreamingOutput;
 import jakarta.xml.bind.DatatypeConverter;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -367,14 +366,15 @@ public class RestService extends ResourceService {
   }
 
   private void uploadSave(InputStream in, OutputStream out) throws IOException {
-    int read = 0;
-    byte[] bytes = new byte[1024];
-    while ((read = in.read(bytes)) != -1) {
-      out.write(bytes, 0, read);
+    try (in;
+        out) {
+      int read = 0;
+      byte[] bytes = new byte[1024];
+      while ((read = in.read(bytes)) != -1) {
+        out.write(bytes, 0, read);
+      }
+      out.flush();
     }
-    out.flush();
-    out.close();
-    in.close();
   }
 
   @POST
@@ -425,14 +425,14 @@ public class RestService extends ResourceService {
 
       for (int i = 0; i < fileParts.size(); ++i) {
         final InputPart filePart = fileParts.get(i);
-        final InputStream fileStream = filePart.getBody(InputStream.class, null);
-        if (fileStream == null) {
-          return new Response().fail("file stream to upload is missing or empty");
-        }
+        final byte[] bytes;
+        try (InputStream fileStream = filePart.getBody(InputStream.class, null)) {
+          if (fileStream == null) {
+            return new Response().fail("file stream to upload is missing or empty");
+          }
 
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        uploadSave(fileStream, out);
-        final byte[] bytes = out.toByteArray();
+          bytes = fileStream.readAllBytes();
+        }
         try {
           // check if file content is valid
           MetaFiles.checkType(new ByteArrayInputStream(bytes));
@@ -448,26 +448,25 @@ public class RestService extends ResourceService {
     }
 
     final InputPart filePart = fileParts.getFirst();
-    final InputStream fileStream = filePart.getBody(InputStream.class, null);
-    if (fileStream == null) {
-      return new Response().fail("file stream to upload is missing or empty");
-    }
-
-    data.put("fileName", safeFileName);
-
     final MetaFiles files = Beans.get(MetaFiles.class);
-    final MetaFileRepository repo = Beans.get(MetaFileRepository.class);
-    final MetaFile metaFile = Mapper.toBean(MetaFile.class, data);
+    final MetaFile entity;
+    final File tmp;
+    try (InputStream fileStream = filePart.getBody(InputStream.class, null)) {
+      if (fileStream == null) {
+        return new Response().fail("file stream to upload is missing or empty");
+      }
 
-    MetaFile entity = metaFile;
-    if (metaFile.getId() != null) {
-      entity = repo.find(metaFile.getId());
+      data.put("fileName", safeFileName);
+
+      final MetaFileRepository repo = Beans.get(MetaFileRepository.class);
+      final MetaFile metaFile = Mapper.toBean(MetaFile.class, data);
+      entity = metaFile.getId() != null ? repo.find(metaFile.getId()) : metaFile;
+
+      entity.setFileName(safeFileName);
+      entity.setFileType(metaFile.getFileType());
+
+      tmp = files.upload(fileStream, 0, -1, UUID.randomUUID().toString());
     }
-
-    entity.setFileName(safeFileName);
-    entity.setFileType(metaFile.getFileType());
-
-    File tmp = files.upload(fileStream, 0, -1, UUID.randomUUID().toString());
     try {
       // check if file content is valid
       MetaFiles.checkType(tmp);
