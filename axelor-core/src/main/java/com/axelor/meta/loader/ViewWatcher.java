@@ -17,6 +17,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.nio.file.ClosedWatchServiceException;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -113,12 +114,14 @@ public final class ViewWatcher {
     return instance;
   }
 
-  private boolean handleEvents() {
+  private boolean handleEvents(WatchService ws) {
     // wait for key to be signaled
     final WatchKey key;
 
     try {
-      key = watcher.take();
+      key = ws.take();
+    } catch (ClosedWatchServiceException e) {
+      return false;
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       return false;
@@ -372,9 +375,11 @@ public final class ViewWatcher {
       registerAll();
     } catch (Exception e) {
       LOG.error("Unable to start view watch.", e);
+      closeWatcher();
       return;
     }
     if (keys.isEmpty()) {
+      closeWatcher();
       return;
     }
 
@@ -382,11 +387,12 @@ public final class ViewWatcher {
     pendingPaths = new HashSet<>();
     scheduler = Executors.newSingleThreadScheduledExecutor();
 
+    final WatchService ws = watcher;
     Thread runner =
         new Thread(
             () -> {
               for (; ; ) {
-                if (!running || !handleEvents()) {
+                if (!running || !handleEvents(ws)) {
                   break;
                 }
               }
@@ -402,10 +408,22 @@ public final class ViewWatcher {
     if (running) {
       running = false;
       LOG.info("Stopping view watch....");
-      keys.keySet().forEach(WatchKey::cancel);
-      keys.clear();
+      closeWatcher();
       shutdownScheduler();
     }
+  }
+
+  private void closeWatcher() {
+    if (watcher != null) {
+      try {
+        watcher.close();
+      } catch (IOException e) {
+        LOG.warn("Unable to close view watch service.", e);
+      } finally {
+        watcher = null;
+      }
+    }
+    keys.clear();
   }
 
   private void shutdownScheduler() {
