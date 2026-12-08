@@ -94,7 +94,17 @@ public abstract class ImportTask implements Closeable {
    * @throws FileNotFoundException if source file doesn't exist
    */
   public void input(String inputName, File source, Charset charset) throws FileNotFoundException {
-    input(inputName, new FileInputStream(source), charset);
+    FileInputStream fis = new FileInputStream(source);
+    try {
+      input(inputName, fis, charset);
+    } catch (RuntimeException | Error e) {
+      try {
+        fis.close();
+      } catch (IOException suppressed) {
+        e.addSuppressed(suppressed);
+      }
+      throw e;
+    }
   }
 
   /**
