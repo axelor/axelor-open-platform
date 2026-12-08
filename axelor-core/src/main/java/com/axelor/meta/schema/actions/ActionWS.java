@@ -107,13 +107,10 @@ public class ActionWS extends Action {
       throw new IllegalArgumentException("No such template: " + template);
     }
 
-    Templates engine = new StringTemplates('$', '$');
-    if ("groovy".equals(act.engine)) {
-      engine = new GroovyTemplates();
-    }
-
     String payload = null;
     try (Reader reader = new InputStreamReader(templateStream)) {
+      Templates engine =
+          "groovy".equals(act.engine) ? new GroovyTemplates() : new StringTemplates('$', '$');
       payload = handler.template(engine, reader);
     }
     Document envelope = XMLUtils.parse(new StringReader(payload));
@@ -135,13 +132,6 @@ public class ActionWS extends Action {
 
     contentType = contentType + "; charset=" + charset;
 
-    HttpClient httpClient =
-        HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(getConnectTimeout()))
-            .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
-            .proxy(ProxySelector.getDefault())
-            .build();
-
     HttpRequest httpRequest =
         HttpRequest.newBuilder()
             .uri(URI.create(location))
@@ -151,9 +141,18 @@ public class ActionWS extends Action {
             .POST(HttpRequest.BodyPublishers.ofString(payload))
             .build();
 
-    HttpResponse<InputStream> response =
-        httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
-    envelope = XMLUtils.parse(response.body());
+    try (HttpClient httpClient =
+        HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(getConnectTimeout()))
+            .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+            .proxy(ProxySelector.getDefault())
+            .build()) {
+      HttpResponse<InputStream> response =
+          httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
+      try (InputStream bodyStream = response.body()) {
+        envelope = XMLUtils.parse(bodyStream);
+      }
+    }
 
     org.w3c.dom.Element body =
         XMLUtils.stream(envelope.getDocumentElement(), "Body").findFirst().orElse(null);
