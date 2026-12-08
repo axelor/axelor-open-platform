@@ -12,12 +12,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.commons.io.IOUtils;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 public class TestFileUtils {
 
@@ -249,17 +254,140 @@ public class TestFileUtils {
   }
 
   @Test
-  public void testCopyFile() throws IOException {
+  void testCopyFile(@TempDir Path tempDir) throws IOException {
     File source = new File(ResourceUtils.getResource("test.pdf").getFile());
-    File destination = Files.createTempFile(null, null).toFile();
-    if (destination.exists()) {
-      destination.delete();
+    Path copiedSource = tempDir.resolve("source.pdf");
+    Files.copy(source.toPath(), copiedSource);
+    File destination = tempDir.resolve("destination.pdf").toFile();
+
+    FileUtils.copyFile(copiedSource.toFile(), destination);
+
+    assertNotOpenInProcFd(copiedSource);
+    Files.delete(copiedSource);
+
+    try (InputStream expected = Files.newInputStream(source.toPath());
+        InputStream actual = Files.newInputStream(destination.toPath())) {
+      assertTrue(IOUtils.contentEquals(expected, actual));
+    }
+  }
+
+  @Test
+  void testCopyPath(@TempDir Path tempDir) throws IOException {
+    Path source = tempDir.resolve("source.txt");
+    Path destination = tempDir.resolve("sub/destination.txt");
+    Files.writeString(source, "short", StandardCharsets.UTF_8);
+
+    FileUtils.copyPath(source, destination);
+
+    assertNotOpenInProcFd(source);
+    Files.delete(source);
+    assertEquals("short", Files.readString(destination, StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void testWriteTruncatesExistingFile(@TempDir Path tempDir) throws IOException {
+    Path target = tempDir.resolve("overwrite.txt");
+    Files.writeString(target, "original longer content", StandardCharsets.UTF_8);
+
+    try (InputStream in = new ByteArrayInputStream("short".getBytes(StandardCharsets.UTF_8))) {
+      FileUtils.write(target, in, false);
     }
 
-    FileUtils.copyFile(source, destination);
+    assertEquals("short", Files.readString(target, StandardCharsets.UTF_8));
+  }
 
-    assertTrue(
-        IOUtils.contentEquals(
-            source.toURI().toURL().openStream(), destination.toURI().toURL().openStream()));
+  @Test
+  void testWriteAppendCreatesAndAppends(@TempDir Path tempDir) throws IOException {
+    Path target = tempDir.resolve("nested/append.txt");
+
+    try (InputStream first = new ByteArrayInputStream("hello ".getBytes(StandardCharsets.UTF_8));
+        InputStream second = new ByteArrayInputStream("world".getBytes(StandardCharsets.UTF_8))) {
+      FileUtils.write(target, first, true);
+      assertEquals("hello ", Files.readString(target, StandardCharsets.UTF_8));
+
+      FileUtils.write(target, second, true);
+      assertEquals("hello world", Files.readString(target, StandardCharsets.UTF_8));
+    }
+  }
+
+  @Test
+  void testWriteDoesNotCloseCallerStream(@TempDir Path tempDir) throws IOException {
+    Path target = tempDir.resolve("contract.txt");
+    AtomicBoolean closed = new AtomicBoolean(false);
+    InputStream in =
+        new ByteArrayInputStream("data".getBytes(StandardCharsets.UTF_8)) {
+          @Override
+          public void close() throws IOException {
+            closed.set(true);
+            super.close();
+          }
+        };
+
+    FileUtils.write(target, in);
+
+    assertFalse(closed.get());
+    assertEquals("data", Files.readString(target, StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void testCopySameFilePreservesContent(@TempDir Path tempDir) throws IOException {
+    Path target = tempDir.resolve("same.txt");
+    Files.writeString(target, "keep this content", StandardCharsets.UTF_8);
+
+    FileUtils.copyFile(target.toFile(), target.toFile());
+    assertEquals("keep this content", Files.readString(target, StandardCharsets.UTF_8));
+
+    FileUtils.copyPath(target, target);
+    assertEquals("keep this content", Files.readString(target, StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void testCopyDirectorySourceKeepsDestination(@TempDir Path tempDir) throws IOException {
+    Path directory = Files.createDirectory(tempDir.resolve("directory"));
+    Path target = tempDir.resolve("target.txt");
+    Files.writeString(target, "keep this content", StandardCharsets.UTF_8);
+
+    assertThrows(IOException.class, () -> FileUtils.copyPath(directory, target));
+    assertEquals("keep this content", Files.readString(target, StandardCharsets.UTF_8));
+
+    assertThrows(IOException.class, () -> FileUtils.copyFile(directory.toFile(), target.toFile()));
+    assertEquals("keep this content", Files.readString(target, StandardCharsets.UTF_8));
+
+    Path missing = tempDir.resolve("missing.txt");
+    assertThrows(IOException.class, () -> FileUtils.copyPath(directory, missing));
+    assertFalse(Files.exists(missing));
+  }
+
+  @Test
+  void testCopyToDirectoryFails(@TempDir Path tempDir) throws IOException {
+    Path source = tempDir.resolve("source.txt");
+    Files.writeString(source, "data", StandardCharsets.UTF_8);
+    Path directory = Files.createDirectory(tempDir.resolve("directory"));
+
+    assertThrows(IOException.class, () -> FileUtils.copyPath(source, directory));
+    assertTrue(Files.isDirectory(directory));
+    assertNotOpenInProcFd(source);
+  }
+
+  // Linux-only FD check; Windows still fails Files.delete() on open handles.
+  private static void assertNotOpenInProcFd(Path path) throws IOException {
+    Path procFd = Path.of("/proc/self/fd");
+    if (!Files.isDirectory(procFd)) {
+      return;
+    }
+    String targetPath = path.toRealPath().toString();
+    try (var fds = Files.list(procFd)) {
+      boolean stillOpen =
+          fds.anyMatch(
+              fd -> {
+                try {
+                  String link = Files.readSymbolicLink(fd).toString();
+                  return link.equals(targetPath) || link.equals(targetPath + " (deleted)");
+                } catch (IOException e) {
+                  return false;
+                }
+              });
+      assertFalse(stillOpen, "File descriptor leaked for " + targetPath);
+    }
   }
 }

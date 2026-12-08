@@ -11,10 +11,10 @@ import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 import java.io.BufferedOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -325,19 +325,36 @@ public final class FileUtils {
    * @throws IOException in case of I/O errors
    */
   public static void copyFile(File source, File destination) throws IOException {
-    if (!source.exists()) {
-      return;
-    }
-
-    write(destination, new FileInputStream(source));
+    copyPath(source.toPath(), destination.toPath());
   }
 
+  /**
+   * Copy the contents of the given source path to the given destination path.
+   *
+   * @param source the source path to copy from
+   * @param destination the destination path to copy to
+   * @throws IOException in case of I/O errors, or if the source or the destination is a directory
+   */
   public static void copyPath(Path source, Path destination) throws IOException {
     if (!Files.exists(source)) {
       return;
     }
 
-    write(destination, Files.newInputStream(source));
+    if (Files.isDirectory(source)) {
+      throw new FileSystemException(source.toString(), null, "Is a directory");
+    }
+    if (Files.isDirectory(destination)) {
+      throw new FileSystemException(destination.toString(), null, "Is a directory");
+    }
+
+    // write() truncates the destination, which would empty the source before reading it
+    if (Files.exists(destination) && Files.isSameFile(source, destination)) {
+      return;
+    }
+
+    try (InputStream in = Files.newInputStream(source)) {
+      write(destination, in);
+    }
   }
 
   private static final int BUFFER_SIZE = 4096;
@@ -385,12 +402,16 @@ public final class FileUtils {
    * @throws IOException in case of I/O errors
    */
   public static void write(Path path, InputStream inputStream, boolean append) throws IOException {
-    Files.createDirectories(path.getParent());
+    Path parent = path.getParent();
+    if (parent != null) {
+      Files.createDirectories(parent);
+    }
 
+    StandardOpenOption writeMode =
+        append ? StandardOpenOption.APPEND : StandardOpenOption.TRUNCATE_EXISTING;
     try (BufferedOutputStream bos =
         new BufferedOutputStream(
-            Files.newOutputStream(
-                path, append ? StandardOpenOption.APPEND : StandardOpenOption.CREATE))) {
+            Files.newOutputStream(path, StandardOpenOption.CREATE, writeMode))) {
       int read = 0;
       byte[] bytes = new byte[BUFFER_SIZE];
       while ((read = inputStream.read(bytes)) != -1) {

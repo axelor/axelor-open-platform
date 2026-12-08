@@ -1,0 +1,9 @@
+---
+title: Close leaked file streams in `FileUtils`
+type: fix
+description: |
+  `FileUtils.copyFile` and `FileUtils.copyPath` left their input streams open.
+  `FileUtils.write` also left trailing bytes when overwriting a longer file, and
+  failed when appending to a missing file. Both copy methods now close their
+  input streams, and `FileUtils.write` truncates on overwrite and creates the
+  file on append.
