@@ -62,15 +62,6 @@ public class I18nServlet extends HttpServlet {
       return;
     }
 
-    resp.setContentType(CONTENT_TYPE);
-
-    OutputStream out = resp.getOutputStream();
-    if (req.getHeader(ACCEPT_ENCODING) != null
-        && req.getHeader(ACCEPT_ENCODING).toLowerCase().contains(GZIP_ENCODING)) {
-      resp.setHeader(CONTENT_ENCODING, GZIP_ENCODING);
-      out = new GZIPOutputStream(out);
-    }
-
     Enumeration<String> keys = bundle.getKeys();
     Map<String, String> messages = new HashMap<>();
 
@@ -79,14 +70,26 @@ public class I18nServlet extends HttpServlet {
       messages.put(key, bundle.getString(key));
     }
 
+    final String json;
     try {
-      final ObjectMapper mapper = Beans.get(ObjectMapper.class);
-      final String json = mapper.writeValueAsString(messages);
-      out.write(json.getBytes(StandardCharsets.UTF_8));
+      json = Beans.get(ObjectMapper.class).writeValueAsString(messages);
     } catch (Exception e) {
       resp.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-    } finally {
-      out.close();
+      return;
+    }
+
+    resp.setContentType(CONTENT_TYPE);
+
+    final String acceptEncoding = req.getHeader(ACCEPT_ENCODING);
+    final boolean gzip =
+        acceptEncoding != null && acceptEncoding.toLowerCase(Locale.ROOT).contains(GZIP_ENCODING);
+    if (gzip) {
+      resp.setHeader(CONTENT_ENCODING, GZIP_ENCODING);
+    }
+
+    final OutputStream rawOut = resp.getOutputStream();
+    try (OutputStream out = gzip ? new GZIPOutputStream(rawOut) : rawOut) {
+      out.write(json.getBytes(StandardCharsets.UTF_8));
     }
   }
 }

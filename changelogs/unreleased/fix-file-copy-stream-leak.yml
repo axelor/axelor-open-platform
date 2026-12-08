@@ -9,5 +9,6 @@ description: |
   file on append.
 
   Stream, temp-file, and connection leaks are also fixed in `MimeTypesUtils`
+  Stream, temp-file, and connection leaks are also fixed in `MimeTypesUtils`
   (Tika spooled temp files), `S3Cache`, CSV imports, templates, mail fetching,
-  `ActionWS`, and web uploads.
+  `ActionWS`, `I18nServlet`, and web uploads.
