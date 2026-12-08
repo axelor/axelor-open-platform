@@ -10,6 +10,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
+import org.apache.commons.io.input.CloseShieldInputStream;
 import org.apache.tika.detect.DefaultDetector;
 import org.apache.tika.detect.Detector;
 import org.apache.tika.io.TikaInputStream;
@@ -177,23 +178,28 @@ public class MimeTypesUtils {
       metadata.set(TikaCoreProperties.RESOURCE_NAME_KEY, fileName);
     }
 
-    TikaInputStream tis = null;
-    if ((inputStream != null) && inputStream.markSupported()) {
-      tis = TikaInputStream.get(inputStream);
+    if (inputStream != null && inputStream.markSupported()) {
+      String detected = defaultType;
+      try (TikaInputStream tis = TikaInputStream.get(CloseShieldInputStream.wrap(inputStream))) {
+        try {
+          detected = _detector.detect(tis, metadata).toString();
+        } finally {
+          try {
+            tis.reset();
+          } catch (IOException e) {
+            // ignore
+          }
+        }
+      } catch (IOException ex) {
+        LOG.warn("Unable to detect content-type of file : {}", ex.toString());
+      }
+      return detected;
     }
 
     try {
-      return _detector.detect(tis, metadata).toString();
+      return _detector.detect(null, metadata).toString();
     } catch (IOException ex) {
       LOG.warn("Unable to detect content-type of file : {}", ex.toString());
-    } finally {
-      if (tis != null) {
-        try {
-          tis.reset();
-        } catch (IOException e) {
-          // ignore
-        }
-      }
     }
 
     return defaultType;

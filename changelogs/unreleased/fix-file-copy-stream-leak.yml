@@ -8,5 +8,6 @@ description: |
   input streams, and `FileUtils.write` truncates on overwrite and creates the
   file on append.
 
-  Stream and connection leaks are also fixed in `S3Cache`, CSV imports,
-  templates, mail fetching, `ActionWS`, and web uploads.
+  Stream, temp-file, and connection leaks are also fixed in `MimeTypesUtils`
+  (Tika spooled temp files), `S3Cache`, CSV imports, templates, mail fetching,
+  `ActionWS`, and web uploads.

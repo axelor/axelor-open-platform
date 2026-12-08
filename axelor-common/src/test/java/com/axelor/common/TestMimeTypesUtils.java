@@ -4,10 +4,16 @@
  */
 package com.axelor.common;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 
 public class TestMimeTypesUtils {
@@ -49,6 +55,27 @@ public class TestMimeTypesUtils {
         "application/vnd.openxmlformats-officedocument.presentationml.presentation");
 
     _check("test.another", "fake", null, "application/octet-stream");
+  }
+
+  @Test
+  void testGetContentTypePreservesAndDoesNotCloseCallerStream() throws IOException {
+    final byte[] pdfBytes;
+    try (InputStream res = ResourceUtils.getResourceStream("test.pdf")) {
+      pdfBytes = res.readAllBytes();
+    }
+    AtomicBoolean closed = new AtomicBoolean(false);
+    InputStream in =
+        new ByteArrayInputStream(pdfBytes) {
+          @Override
+          public void close() throws IOException {
+            closed.set(true);
+            super.close();
+          }
+        };
+
+    assertEquals("application/pdf", MimeTypesUtils.getContentType(in, null));
+    assertFalse(closed.get());
+    assertArrayEquals(pdfBytes, in.readAllBytes());
   }
 
   private void _check(String fileName, String extension, String file, String expected) {
