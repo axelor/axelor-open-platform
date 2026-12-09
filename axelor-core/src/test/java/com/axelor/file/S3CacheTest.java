@@ -4,6 +4,7 @@
  */
 package com.axelor.file;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -20,6 +21,8 @@ import com.axelor.common.ResourceUtils;
 import com.axelor.file.store.s3.S3Cache;
 import com.axelor.file.temp.TempFiles;
 import com.axelor.test.GuiceModules;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -189,6 +192,61 @@ public class S3CacheTest extends JpaTest {
 
     assertTrue(cache.remove("overwrite.txt"));
     assertFalse(Files.exists(getCacheFile("overwrite.txt")));
+  }
+
+  /**
+   * A file that is already cached can be put again while a reader is still reading it: two requests
+   * miss the cache for the same file, the first one starts reading its cached copy, then the second
+   * one puts the file again.
+   *
+   * <p>The reader must still get the complete content. If {@code put} rewrote the cached file in
+   * place, the file would be emptied under the reader, which would stop after the bytes it had
+   * already read.
+   *
+   * <p>The test reproduces this in a single thread: it opens a reader on the cached file and reads
+   * the first bytes, then calls {@code put} with a source stream that reads the rest of the reader
+   * the first time {@code put} asks it for data. At that point, {@code put} has already opened the
+   * file it writes to.
+   */
+  @Test
+  void putKeepsContentForOpenReader() throws IOException {
+    S3Cache cache = S3Cache.getInstance();
+    byte[] content = "the cached content\n".repeat(1000).getBytes(StandardCharsets.UTF_8);
+    cache.put(new ByteArrayInputStream(content), "reader.txt");
+
+    try (InputStream reader = Files.newInputStream(getCacheFile("reader.txt"))) {
+      ByteArrayOutputStream read = new ByteArrayOutputStream();
+      read.write(reader.readNBytes(10));
+
+      // Second put of the same file: its source reads the rest of the open reader as soon as put
+      // asks for data, that is once put has opened the file it writes to.
+      InputStream source =
+          new InputStream() {
+            private final InputStream delegate = new ByteArrayInputStream(content);
+            private boolean readerDrained;
+
+            @Override
+            public int read() throws IOException {
+              byte[] single = new byte[1];
+              return read(single, 0, 1) == -1 ? -1 : single[0] & 0xff;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+              if (!readerDrained) {
+                readerDrained = true;
+                reader.transferTo(read);
+              }
+              return delegate.read(b, off, len);
+            }
+          };
+      cache.put(source, "reader.txt");
+
+      assertArrayEquals(content, read.toByteArray());
+    }
+
+    assertArrayEquals(content, Files.readAllBytes(getCacheFile("reader.txt")));
+    assertTrue(cache.remove("reader.txt"));
   }
 
   // Linux-only FD check; Windows still fails Files.delete() on open handles.

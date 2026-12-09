@@ -13,10 +13,12 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -140,9 +142,18 @@ public class S3Cache {
         cacheEntryMap.put(fileName, entry);
       }
 
-      File tempFile = Path.of(getCacheDir().toString(), fileName).toFile();
-      FileUtils.write(tempFile, inputStream);
-      return tempFile;
+      // Write to a staging file, then move it into place. Rewriting the cached file directly would
+      // truncate it under a reader that already opened it.
+      Path cacheFile = resolveCachePath(fileName);
+      Path stagingFile = TempFiles.createTempFile();
+      try {
+        FileUtils.write(stagingFile, inputStream);
+        Files.createDirectories(cacheFile.getParent());
+        moveReplacing(stagingFile, cacheFile);
+      } finally {
+        Files.deleteIfExists(stagingFile);
+      }
+      return cacheFile.toFile();
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     } finally {
@@ -163,6 +174,28 @@ public class S3Cache {
       throw new UncheckedIOException(e);
     } finally {
       this.lock.writeLock().unlock();
+    }
+  }
+
+  /**
+   * Move the source file to the target path, replacing the target if it exists.
+   *
+   * <p>The target is replaced rather than rewritten: a reader that already opened it keeps reading
+   * the previous content to the end, and a reader that opens it afterwards gets the new content.
+   *
+   * <p>The move is atomic where the file system supports it, so the target is never seen missing or
+   * partially written. Otherwise, it falls back to a plain replacing move, during which the target
+   * may briefly not exist.
+   *
+   * @param source the file to move
+   * @param target the path to move it to
+   * @throws IOException in case of I/O errors
+   */
+  private static void moveReplacing(Path source, Path target) throws IOException {
+    try {
+      Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+    } catch (AtomicMoveNotSupportedException e) {
+      Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
     }
   }
 
