@@ -12,7 +12,7 @@ import { useViewMeta } from "@/view-containers/views/scope";
 
 import { FormAtom, ValueAtom } from "../../views/form/builder/types";
 
-async function fetchRelated({
+export async function fetchRelated({
   value,
   field,
   related,
@@ -39,10 +39,17 @@ async function fetchRelated({
         });
     if (missing.length > 0) {
       try {
-        const rec = await dataSource.read(value.id, { fields: missing }, true);
+        const { version, ...rec } = await dataSource.read(
+          value.id,
+          { fields: missing },
+          true,
+        );
+        // values read for display keep the value a reference: an editor
+        // gives it its version only when it's edited
         return {
           ...value,
           ...rec,
+          $version: value.$version ?? version,
           ...(!field?.editor && { version: undefined }),
         };
       } catch {

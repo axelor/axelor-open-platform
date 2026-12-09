@@ -61,6 +61,7 @@ import {
   getWidget,
   nextId,
   processView,
+  removeVersion,
   resetFormWidgetsState,
 } from "./utils";
 
@@ -269,6 +270,14 @@ function SimpleEditor({ editor, fields, ...props }: FormEditorProps) {
   );
 }
 
+/**
+ * A selected record, or one saved by the popup editor, is set as a reference:
+ * its values aren't to be saved again with the parent record.
+ */
+function toReference(record: DataRecord) {
+  return (record?.id ?? 0) > 0 ? removeVersion(record) : record;
+}
+
 function ReferenceEditor({ editor, fields, ...props }: FormEditorProps) {
   const { schema, formAtom, widgetAtom, valueAtom, readonly } = props;
   const {
@@ -333,7 +342,7 @@ function ReferenceEditor({ editor, fields, ...props }: FormEditorProps) {
           model,
           jsonModel,
           title: title ?? "",
-          onSelect: (record) => set(valueAtom, record, true),
+          onSelect: (record) => set(valueAtom, toReference(record), true),
           record: $record,
           readonly: _readonly,
           maximize: isPopupMaximized(schema, "editor"),
@@ -373,7 +382,7 @@ function ReferenceEditor({ editor, fields, ...props }: FormEditorProps) {
             onCreate: () => handleEdit(false, { id: null }),
           }),
           onSelect: (records) => {
-            set(valueAtom, records[0], true);
+            set(valueAtom, toReference(records[0]), true);
           },
         });
       },
