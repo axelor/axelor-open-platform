@@ -9,7 +9,7 @@ import com.axelor.auth.UserAgentParser.UserAgentInfo;
 /**
  * Represents an active user session
  *
- * @param id session identifier
+ * @param id opaque session handle
  * @param loginDate epoch milliseconds of the initial authentication, or {@code 0} if unavailable
  * @param lastAccess epoch milliseconds of the last request made on this session, or {@code 0} if
  *     unavailable

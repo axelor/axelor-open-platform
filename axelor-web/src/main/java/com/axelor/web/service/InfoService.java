@@ -37,7 +37,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -171,11 +170,11 @@ public class InfoService extends AbstractService {
     final Map<String, String> tenants = tenantInfo.getTenants();
     String tenant = tenantInfo.getHostTenant();
 
-    if (tenant == null) {
-      final Set<String> tenantIds = tenants.keySet();
+    if (tenant == null && AuthUtils.getUser() != null) {
       final String tenantId = TenantResolver.currentTenantIdentifier();
-      tenant =
-          tenantIds.contains(tenantId) ? tenantId : tenantIds.stream().findFirst().orElse(null);
+      if (tenants.containsKey(tenantId)) {
+        tenant = tenantId;
+      }
     }
 
     map.put("callbackUrl", pac4jInfo.getCallbackUrl());

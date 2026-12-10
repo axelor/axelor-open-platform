@@ -41,6 +41,7 @@ export function ChangePassword({
   const { route, ...locationState } = location.state ?? {};
   const {
     username,
+    tenant,
     error,
     passwordRequirements = propsPasswordRequirements,
   } = route ?? {};
@@ -80,7 +81,7 @@ export function ChangePassword({
       try {
         const info = await session.login(
           { username, password: currentPassword, newPassword },
-          { params },
+          { params, tenant },
         );
 
         const { user, route } = info;
@@ -98,7 +99,7 @@ export function ChangePassword({
             navigate(path, {
               state: {
                 ...locationState,
-                route: { ...state, username },
+                route: { ...state, username, ...(tenant && { tenant }) },
               },
             });
             return;
@@ -126,6 +127,7 @@ export function ChangePassword({
       defaultClient,
       session,
       username,
+      tenant,
       currentPassword,
       newPassword,
       navigate,

@@ -13,6 +13,7 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import javax.cache.Cache;
 import javax.cache.CacheManager;
 import javax.cache.configuration.CacheEntryListenerConfiguration;
@@ -33,12 +34,21 @@ import org.slf4j.LoggerFactory;
 class TenantAwareJCache<K, V> implements Cache<K, V> {
 
   private final LoadingCache<String, Cache<K, V>> caches;
+  private final Supplier<String> tenantSupplier;
 
   private static final long MIN_EVICTION_MINUTES = 24 * 60L; // 1 day
 
   private static final Logger log = LoggerFactory.getLogger(TenantAwareJCache.class);
 
   public TenantAwareJCache(Function<String, Cache<K, V>> cacheFactory, long sessionTimeoutMinutes) {
+    this(cacheFactory, sessionTimeoutMinutes, TenantResolver::currentTenantIdentifier);
+  }
+
+  TenantAwareJCache(
+      Function<String, Cache<K, V>> cacheFactory,
+      long sessionTimeoutMinutes,
+      Supplier<String> tenantSupplier) {
+    this.tenantSupplier = tenantSupplier;
     var evictionMinutes = Math.max(sessionTimeoutMinutes, MIN_EVICTION_MINUTES);
     this.caches =
         Caffeine.newBuilder()
@@ -54,13 +64,14 @@ class TenantAwareJCache<K, V> implements Cache<K, V> {
   }
 
   private Cache<K, V> getCache() {
-    return caches.get(TenantResolver.currentTenantIdentifier());
+    return caches.get(tenantSupplier.get());
   }
 
   private void onRemoval(String tenantId, Cache<K, V> innerCache, RemovalCause cause) {
     if (innerCache != null && !innerCache.isClosed()) {
       try {
-        innerCache.clear();
+        // Close the local handle without clearing: in distributed caches (e.g. Redisson),
+        // clear() deletes the backing key for every node in the cluster.
         innerCache.close();
       } catch (Exception e) {
         log.error("Failed to close Shiro cache for tenant %s".formatted(tenantId), e);

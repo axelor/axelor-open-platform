@@ -6,10 +6,16 @@ package com.axelor.auth;
 
 import com.axelor.auth.UserSession.Device;
 import com.axelor.auth.db.User;
+import com.axelor.common.StringUtils;
 import com.axelor.inject.Beans;
 import jakarta.inject.Inject;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Collection;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import org.apache.shiro.SecurityUtils;
 import org.apache.shiro.session.Session;
@@ -115,6 +121,44 @@ public class AuthSessionService {
         .toList();
   }
 
+  /**
+   * Finds an active session for the given user matching the opaque session handle returned by
+   * {@link #getSessionsData(User)}.
+   *
+   * @param user the user whose sessions to search
+   * @param sessionHandle the opaque handle of the session
+   * @return the matching session, or empty if none matches
+   */
+  public Optional<Session> findActiveSession(User user, String sessionHandle) {
+    if (user == null || StringUtils.isBlank(sessionHandle)) {
+      return Optional.empty();
+    }
+    return getActiveSessions(user).stream()
+        .filter(session -> sessionHandle.equals(getSessionHandle(session)))
+        .findFirst();
+  }
+
+  /**
+   * Returns a deterministic opaque handle for the given session, safe to expose to clients without
+   * revealing the real session ID.
+   *
+   * @param session the session
+   * @return hex-encoded SHA-256 hash of the session ID
+   */
+  public String getSessionHandle(Session session) {
+    return hashSessionId(session.getId().toString());
+  }
+
+  static String hashSessionId(String sessionId) {
+    try {
+      byte[] digest =
+          MessageDigest.getInstance("SHA-256").digest(sessionId.getBytes(StandardCharsets.UTF_8));
+      return HexFormat.of().formatHex(digest);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException("SHA-256 not available", e);
+    }
+  }
+
   private UserSession toUserSession(Session session, Session current) {
     String remoteIp = (String) session.getAttribute(REMOTE_IP);
     String rawUa = (String) session.getAttribute(USER_AGENT);
@@ -123,7 +167,7 @@ public class AuthSessionService {
     Device device = ua != null ? Device.of(remoteIp, ua) : Device.ofIpOnly(remoteIp);
 
     return new UserSession(
-        session.getId().toString(),
+        getSessionHandle(session),
         session.getStartTimestamp().toInstant().toEpochMilli(),
         session.getLastAccessTime().toInstant().toEpochMilli(),
         current != null && session.getId().equals(current.getId()),

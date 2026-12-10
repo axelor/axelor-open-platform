@@ -6,21 +6,25 @@ package org.apache.shiro.cache.jcache;
 
 import com.axelor.app.AvailableAppSettings;
 import com.axelor.db.tenants.TenantModule;
+import com.axelor.db.tenants.TenantResolver;
 import com.axelor.event.Observes;
 import com.axelor.events.ShutdownEvent;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import javax.cache.CacheException;
 import javax.cache.CacheManager;
 import javax.cache.configuration.Configuration;
 import org.apache.shiro.cache.Cache;
-import org.apache.shiro.session.mgt.eis.CachingSessionDAO;
 
 /** Shiro JCache Manager where we can pass configuration to created caches. */
 public class AxelorJCacheManager extends JCacheManager {
 
   private final Configuration<?, ?> config;
   private final long sessionTimeoutMinutes;
+  private final BooleanSupplier multiTenancyEnabled;
+  private final Supplier<String> tenantSupplier;
 
   private static final String PREFIX = "shiro:";
 
@@ -29,18 +33,35 @@ public class AxelorJCacheManager extends JCacheManager {
       @Named("shiro") Configuration<Object, Object> config,
       @Named("shiro") CacheManager cacheManager,
       @Named(AvailableAppSettings.SESSION_TIMEOUT) long sessionTimeoutMinutes) {
+    this(
+        config,
+        cacheManager,
+        sessionTimeoutMinutes,
+        TenantModule::isEnabled,
+        TenantResolver::currentTenantIdentifier);
+  }
+
+  AxelorJCacheManager(
+      Configuration<Object, Object> config,
+      CacheManager cacheManager,
+      long sessionTimeoutMinutes,
+      BooleanSupplier multiTenancyEnabled,
+      Supplier<String> tenantSupplier) {
     this.config = config;
     this.sessionTimeoutMinutes = sessionTimeoutMinutes;
+    this.multiTenancyEnabled = multiTenancyEnabled;
+    this.tenantSupplier = tenantSupplier;
     setCacheManager(cacheManager);
   }
 
   @Override
   public <K, V> Cache<K, V> getCache(String name) throws CacheException {
     javax.cache.Cache<K, V> cache =
-        needsTenantAware(name)
+        multiTenancyEnabled.getAsBoolean()
             ? new TenantAwareJCache<>(
                 tenant -> getJCache("%s%s:%s".formatted(PREFIX, tenant, name)),
-                sessionTimeoutMinutes)
+                sessionTimeoutMinutes,
+                tenantSupplier)
             : getJCache(PREFIX + name);
 
     // Access to package private JCacheManager#JCache
@@ -63,12 +84,6 @@ public class AxelorJCacheManager extends JCacheManager {
     }
 
     return cache;
-  }
-
-  private boolean needsTenantAware(String name) {
-    // Active session cache uses unique session IDs and does not need to be tenant-aware.
-    // Other caches may rely on subject principals that are database-dependent.
-    return TenantModule.isEnabled() && !CachingSessionDAO.ACTIVE_SESSION_CACHE_NAME.equals(name);
   }
 
   public <K, V> Configuration<K, V> getConfig() {

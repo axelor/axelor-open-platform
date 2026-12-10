@@ -4,6 +4,7 @@ import { Navigate, useLocation } from "react-router";
 import { useAsync } from "@/hooks/use-async";
 import { request } from "@/services/client/client";
 import { i18n } from "@/services/client/i18n";
+import { setLastTenant } from "@/services/client/session";
 import { ChangePassword } from "../change-password";
 import { getGenericErrorMessage } from "./utils";
 
@@ -83,6 +84,9 @@ export function ResetPassword() {
         return;
       }
 
+      if (tenantId) {
+        setLastTenant(tenantId);
+      }
       setDone(true);
     },
     [token, tenantId],
@@ -96,7 +100,12 @@ export function ResetPassword() {
   const infoMessage = (info.state === "hasError" && info.error) || message;
 
   if (infoMessage) {
-    return <Navigate to="/forgot-password" state={{ error: infoMessage }} />;
+    return (
+      <Navigate
+        to="/forgot-password"
+        state={{ error: infoMessage, ...(tenantId && { tenantId }) }}
+      />
+    );
   }
 
   if (done) {

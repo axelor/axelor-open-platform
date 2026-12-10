@@ -204,6 +204,10 @@ export class Session {
       return Promise.reject(status);
     }
 
+    if (tenant) {
+      setLastTenant(tenant);
+    }
+
     const data = await response.json();
     const { route } = data;
 
@@ -224,3 +228,26 @@ export class Session {
 }
 
 export const session = new Session();
+
+const LAST_TENANT_STORAGE_PREFIX = "axelor.lastTenant:";
+
+function getLastTenantStorageKey(): string {
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
+  return `${LAST_TENANT_STORAGE_PREFIX}${path}`;
+}
+
+export function getLastTenant(): string | undefined {
+  try {
+    return localStorage.getItem(getLastTenantStorageKey()) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function setLastTenant(tenant: string): void {
+  try {
+    localStorage.setItem(getLastTenantStorageKey(), tenant);
+  } catch {
+    // ignore storage errors (e.g. private browsing)
+  }
+}

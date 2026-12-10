@@ -21,7 +21,11 @@ import {
 } from "@/routes/login";
 import { i18n } from "@/services/client/i18n";
 import { mfaSession } from "@/services/client/mfa";
-import { SessionInfo, SignInButtonType } from "@/services/client/session";
+import {
+  getLastTenant,
+  SessionInfo,
+  SignInButtonType,
+} from "@/services/client/session";
 import { sanitize } from "@/utils/sanitize";
 import { AppSignInLogo } from "../app-logo/app-logo";
 import { Icon } from "../icon";
@@ -65,7 +69,9 @@ export function LoginForm({
 
   const defaultClient = authentication?.defaultClient;
 
-  const [tenantId, setTenantId] = useState(authentication?.tenant);
+  const [tenantId, setTenantId] = useState(
+    () => authentication?.tenant ?? getLastTenant(),
+  );
 
   const tenants = useMemo(() => {
     const val = authentication?.tenants ?? {};
@@ -78,6 +84,8 @@ export function LoginForm({
   const tenant = useMemo(() => {
     return tenants?.find((x) => x.name === tenantId) ?? tenants?.[0];
   }, [tenantId, tenants]);
+
+  const selectedTenantId = tenant?.name;
 
   const handleTenantChange = useCallback(
     (value?: { name: string; title: string } | null) => {
@@ -107,12 +115,14 @@ export function LoginForm({
 
         try {
           // reset mfa session before login
-          const usernameKey = tenantId ? `${tenantId}:${username}` : username;
+          const usernameKey = selectedTenantId
+            ? `${selectedTenantId}:${username}`
+            : username;
           mfaSession.reset(usernameKey);
 
           const info = await session.login(
             { username, password },
-            { params, tenant: hasTenantSelect ? tenantId : undefined },
+            { params, tenant: hasTenantSelect ? selectedTenantId : undefined },
           );
           const { user, route } = info;
 
@@ -122,7 +132,8 @@ export function LoginForm({
             const routeState = {
               ...state,
               username,
-              ...(hasTenantSelect && { tenant: tenantId }),
+              ...(hasTenantSelect &&
+                selectedTenantId && { tenant: selectedTenantId }),
             };
 
             if (onRequireMFA && path === "/mfa") {
@@ -155,7 +166,7 @@ export function LoginForm({
         username,
         password,
         hasTenantSelect,
-        tenantId,
+        selectedTenantId,
         navigate,
         locationState,
         onSuccess,
@@ -219,9 +230,9 @@ export function LoginForm({
     (event) => {
       event.preventDefault();
       event.stopPropagation();
-      navigate("/forgot-password", { state: { tenantId } });
+      navigate("/forgot-password", { state: { tenantId: selectedTenantId } });
     },
-    [tenantId, navigate],
+    [selectedTenantId, navigate],
   );
 
   if (session.state === "loading" || session.state === "hasError") {

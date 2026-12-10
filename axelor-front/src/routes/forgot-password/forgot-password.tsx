@@ -16,6 +16,7 @@ import { useAppSettings } from "@/hooks/use-app-settings";
 import { useSession } from "@/hooks/use-session";
 import { request } from "@/services/client/client";
 import { i18n } from "@/services/client/i18n";
+import { getLastTenant } from "@/services/client/session";
 import { getGenericErrorMessage } from "../reset-password/utils";
 
 import styles from "./forgot-password.module.scss";
@@ -41,7 +42,7 @@ export function ForgotPassword() {
   const emailId = useId();
 
   const [tenantId, setTenantId] = useState(
-    locationState?.tenantId ?? authentication?.tenant,
+    () => locationState?.tenantId ?? authentication?.tenant ?? getLastTenant(),
   );
 
   const tenants = useMemo(() => {
@@ -55,6 +56,8 @@ export function ForgotPassword() {
   const tenant = useMemo(() => {
     return tenants?.find((x) => x.name === tenantId) ?? tenants?.[0];
   }, [tenantId, tenants]);
+
+  const selectedTenantId = tenant?.name;
 
   const handleTenantChange = useCallback(
     (value?: { name: string; title: string } | null) => {
@@ -74,7 +77,9 @@ export function ForgotPassword() {
       setIsSubmitting(true);
 
       const headers =
-        hasTenantSelect && tenantId ? { "X-Tenant-ID": tenantId } : undefined;
+        hasTenantSelect && selectedTenantId
+          ? { "X-Tenant-ID": selectedTenantId }
+          : undefined;
 
       const response = await request({
         url: "ws/public/password-reset/forgot",
@@ -103,7 +108,7 @@ export function ForgotPassword() {
         ),
       );
     },
-    [emailAddress, hasTenantSelect, tenantId],
+    [emailAddress, hasTenantSelect, selectedTenantId],
   );
 
   if (session.state === "loading" || session.state === "hasError") {

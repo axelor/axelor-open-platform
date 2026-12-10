@@ -17,6 +17,7 @@ import com.axelor.auth.pac4j.local.JsonExtractor;
 import com.axelor.cache.CacheConfig;
 import com.axelor.cache.CacheProviderInfo;
 import com.axelor.cache.redisson.RedissonProvider;
+import com.axelor.db.tenants.TenantModule;
 import com.axelor.meta.MetaScanner;
 import com.github.benmanes.caffeine.jcache.configuration.CaffeineConfiguration;
 import com.github.benmanes.caffeine.jcache.spi.CaffeineCachingProvider;
@@ -117,7 +118,7 @@ public class AuthPac4jModule extends ShiroWebModule {
 
     bindAndExpose(LdapProfileService.class).to(AxelorLdapProfileService.class);
 
-    bindAndExpose(SessionDAO.class).to(EnterpriseCacheSessionDAO.class).in(Singleton.class);
+    expose(SessionDAO.class);
     bindAndExpose(AxelorSessionManager.class);
     expose(new TypeLiteral<Configuration<Object, Object>>() {}).annotatedWith(Names.named("shiro"));
     expose(new TypeLiteral<CacheManager>() {}).annotatedWith(Names.named("shiro"));
@@ -149,6 +150,16 @@ public class AuthPac4jModule extends ShiroWebModule {
   @Override
   protected void bindSessionManager(AnnotatedBindingBuilder<SessionManager> bind) {
     bind.to(AxelorSessionManager.class).asEagerSingleton();
+  }
+
+  @Provides
+  @Singleton
+  public SessionDAO sessionDAO() {
+    var dao = new EnterpriseCacheSessionDAO();
+    if (TenantModule.isEnabled()) {
+      dao.setSessionIdGenerator(new TenantSessionIdGenerator());
+    }
+    return dao;
   }
 
   @Provides

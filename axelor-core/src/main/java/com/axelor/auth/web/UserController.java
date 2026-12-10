@@ -20,7 +20,6 @@ import com.axelor.meta.schema.actions.ActionView;
 import com.axelor.rpc.ActionRequest;
 import com.axelor.rpc.ActionResponse;
 import java.util.Objects;
-import org.apache.shiro.SecurityUtils;
 import org.apache.shiro.session.Session;
 import org.apache.shiro.subject.Subject;
 
@@ -139,28 +138,43 @@ public class UserController {
   }
 
   /**
-   * Revokes a specific session by ID.
+   * Revokes a specific session identified by its opaque handle among the target user's active
+   * sessions.
    *
    * <p>The caller must either own the session or be an admin. The current session cannot be
    * revoked.
    */
   public void terminateSession(ActionRequest request, ActionResponse response) {
-    String sessionId = (String) request.getContext().get("_sessionId");
+    Object rawUserId = request.getContext().get("id");
+    Long userId = rawUserId instanceof Number n ? n.longValue() : null;
+    String sessionHandle = request.getContext().get("_sessionId") instanceof String s ? s : null;
 
-    if (sessionId == null) {
+    if (userId == null || userId <= 0 || StringUtils.isBlank(sessionHandle)) {
       return;
     }
 
-    Subject target =
-        new Subject.Builder(SecurityUtils.getSecurityManager()).sessionId(sessionId).buildSubject();
+    User user = JPA.find(User.class, userId);
+    if (user == null || !canManageSessions(user.getCode())) {
+      response.setError(I18n.get("You are not authorized to revoke this session."));
+      return;
+    }
 
-    if (isCurrentSession(target) || !canManageSessions((String) target.getPrincipal())) {
+    AuthSessionService sessionService = Beans.get(AuthSessionService.class);
+    Session targetSession = sessionService.findActiveSession(user, sessionHandle).orElse(null);
+
+    if (targetSession == null) {
+      response.setError(
+          I18n.get("Unable to revoke this session. Please try again or contact an administrator."));
+      return;
+    }
+
+    if (isCurrentSession(targetSession)) {
       response.setError(I18n.get("You are not authorized to revoke this session."));
       return;
     }
 
     try {
-      Beans.get(AuthSessionService.class).terminateSession(target);
+      sessionService.terminateSession(targetSession);
       response.setNotify(I18n.get("Session has been revoked"));
       response.setReload(true);
     } catch (Exception e) {
@@ -188,19 +202,17 @@ public class UserController {
   }
 
   /**
-   * Checks if the target subject is part of the current session.
+   * Checks if the target session is the current user's active session.
    *
-   * @param target the subject whose session is to be compared with the current session
-   * @return true if the target subject's session matches the current subject's session; false
-   *     otherwise
+   * @param targetSession the session to compare with the current session
+   * @return true if the target session matches the current session; false otherwise
    */
-  private boolean isCurrentSession(Subject target) {
+  private boolean isCurrentSession(Session targetSession) {
     Subject currentSubject = AuthUtils.getSubject();
     if (currentSubject == null) {
       return false;
     }
     Session currentSession = currentSubject.getSession(false);
-    Session targetSession = target.getSession(false);
     if (currentSession == null || targetSession == null) {
       return false;
     }

@@ -17,7 +17,6 @@ import jakarta.servlet.FilterConfig;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -25,15 +24,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.apache.shiro.session.Session;
 import org.pac4j.core.context.HttpConstants;
 
 @Singleton
 public class TenantFilter implements Filter {
-
-  private static final String TENANT_COOKIE_NAME = "LAST-TENANT-ID";
-
-  private static final String TENANT_ATTRIBUTE_NAME = "TENANT-ID";
 
   private static final String TENANT_HEADER_NAME = "X-Tenant-ID";
 
@@ -59,6 +53,10 @@ public class TenantFilter implements Filter {
 
   @Override
   public void destroy() {}
+
+  void setEnabled(boolean enabled) {
+    this.enabled = enabled;
+  }
 
   @Override
   public final void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
@@ -86,27 +84,17 @@ public class TenantFilter implements Filter {
       // Only HTTP requests are intercepted in front-end.
       if (AuthPac4jInfo.isWebSocket(req)) {
         res.sendError(HttpServletResponse.SC_FORBIDDEN);
+      } else if (AuthPac4jInfo.isXHR(req)) {
+        // Ajax request
+        res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        res.setContentType(HttpConstants.APPLICATION_JSON);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        final ObjectMapper mapper = Beans.get(ObjectMapper.class);
+        res.getWriter()
+            .write(mapper.writeValueAsString(Map.of("status", 1, "error", e.getMessage())));
       } else {
-        final Session session = sessionManager.getSession(req, res);
-
-        if (session != null) {
-          session.stop();
-        }
-
-        removeCookie(req, res, TENANT_COOKIE_NAME);
-
-        if (AuthPac4jInfo.isXHR(req)) {
-          // Ajax request
-          res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-          res.setContentType(HttpConstants.APPLICATION_JSON);
-          response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-          final ObjectMapper mapper = Beans.get(ObjectMapper.class);
-          res.getWriter()
-              .write(mapper.writeValueAsString(Map.of("status", 1, "error", e.getMessage())));
-        } else {
-          // Full page load
-          res.sendRedirect(".");
-        }
+        // Full page load
+        res.sendRedirect(req.getContextPath() + "/");
       }
     } finally {
       TenantResolver.CURRENT_HOST.remove();
@@ -115,108 +103,84 @@ public class TenantFilter implements Filter {
   }
 
   /**
-   * Gets tenant from header/cookie. For login, consider header only.
+   * Resolves the host-bound tenant for the current request, if any.
    *
-   * @param request
-   * @param isLogin
-   * @return tenant
+   * @return the host tenant identifier, or {@code null} if the host is not bound to a single tenant
    */
-  private Optional<String> getRequestTenant(HttpServletRequest request, boolean isLogin) {
-    return Optional.ofNullable(request.getHeader(TENANT_HEADER_NAME))
-        .filter(StringUtils::notBlank)
-        .or(
-            () ->
-                isLogin
-                    ? Optional.empty()
-                    : Optional.ofNullable(getCookie(request, TENANT_COOKIE_NAME))
-                        .map(Cookie::getValue)
-                        .filter(StringUtils::notBlank));
+  protected String resolveHostTenant() {
+    return TenantResolver.getTenantInfo(false).getHostTenant();
   }
 
-  private String currentTenant(HttpServletRequest req, HttpServletResponse res) {
-    final Session session = sessionManager.getSession(req, res);
-    final Optional<String> sessionTenant =
-        Optional.ofNullable(session).map(s -> (String) s.getAttribute(TENANT_ATTRIBUTE_NAME));
-    final boolean isLogin = PATH_CALLBACK.equals(req.getServletPath());
+  String currentTenant(HttpServletRequest req, HttpServletResponse res) {
+    final String path = req.getServletPath();
+    final boolean isLogin =
+        PATH_CALLBACK.equals(path) || (path != null && path.startsWith(PATH_CALLBACK + "/"));
+    final Optional<String> headerTenant =
+        Optional.ofNullable(req.getHeader(TENANT_HEADER_NAME)).filter(StringUtils::notBlank);
 
-    // Get tenant from session first, then request, then any host-resolved tenant.
-    final String tenant =
-        sessionTenant
-            .filter(t -> !isLogin)
-            .or(() -> getRequestTenant(req, isLogin))
-            .orElseGet(() -> TenantResolver.getTenantInfo(false).getHostTenant());
-
-    // Missing tenant
-    if (tenant == null && (isLogin || req.getHeader(HttpConstants.AUTHORIZATION_HEADER) != null)) {
-      throw new BadTenantException();
+    // 1. Host: when a host maps to a single tenant, server configuration wins and a header naming
+    // another tenant is rejected.
+    final String hostTenant = resolveHostTenant();
+    if (hostTenant != null) {
+      if (headerTenant.isPresent() && !hostTenant.equals(headerTenant.get())) {
+        throw new BadTenantException();
+      }
+      // Defensive checks for custom TenantConfigProvider implementations.
+      final TenantConfig config = tenantConfigProvider.find(hostTenant);
+      if (config == null || Boolean.FALSE.equals(config.getActive())) {
+        throw new TenantNotFoundException(hostTenant);
+      }
+      if (!isReachableFromHost(config)) {
+        throw new BadTenantException();
+      }
+      return hostTenant;
     }
 
-    if (tenant != null) {
+    // 2. X-Tenant-ID header: allowed for active tenants without hosts or matching the current host
+    // (e.g. multiple tenants sharing one host via a custom TenantConfigProvider).
+    if (headerTenant.isPresent()) {
+      final String tenant = headerTenant.get();
       final TenantConfig config = tenantConfigProvider.find(tenant);
-
-      // Check active tenant
       if (config == null || Boolean.FALSE.equals(config.getActive())) {
         throw new TenantNotFoundException(tenant);
       }
-
-      // Check tenant host
-      final String hosts = config.getTenantHosts();
-      if (StringUtils.notBlank(hosts)
-          && !List.of(hosts.split("\\s*,\\s*")).contains(TenantResolver.CURRENT_HOST.get())) {
+      if (!isReachableFromHost(config)) {
         throw new BadTenantException();
       }
+      return tenant;
     }
 
-    if (session != null && sessionTenant.isEmpty()) {
-      session.setAttribute(TENANT_ATTRIBUTE_NAME, tenant);
-    }
-
-    if (isLogin) {
-      setCookie(req, res, TENANT_COOKIE_NAME, tenant);
-    }
-
-    return tenant;
-  }
-
-  private Cookie getCookie(HttpServletRequest request, String name) {
-    final Cookie[] cookies = request.getCookies();
-    if (cookies != null) {
-      for (Cookie cookie : cookies) {
-        if (name.equals(cookie.getName())) {
-          return cookie;
+    // 3. Session ID tenant hint: ignored on /callback, and ignored (never rejected) if missing,
+    // inactive, or not reachable from the current host, so a stale cookie cannot trap non-XHR
+    // requests in a redirect loop.
+    if (!isLogin) {
+      final Optional<String> sessionTenant = sessionManager.getSessionTenant(req, res);
+      if (sessionTenant.isPresent()) {
+        final String tenant = sessionTenant.get();
+        final TenantConfig config = tenantConfigProvider.find(tenant);
+        if (config != null
+            && !Boolean.FALSE.equals(config.getActive())
+            && isReachableFromHost(config)) {
+          return tenant;
         }
       }
     }
+
+    // 4. Fallback to default, except for login or Authorization-header requests which require a
+    // resolved tenant.
+    if (isLogin || req.getHeader(HttpConstants.AUTHORIZATION_HEADER) != null) {
+      throw new BadTenantException();
+    }
+
     return null;
   }
 
-  private void setCookie(
-      HttpServletRequest request, HttpServletResponse response, String name, String value) {
-    Cookie cookie = getCookie(request, name);
-
-    if (cookie == null) {
-      cookie = new Cookie(name, value);
-    } else {
-      cookie.setValue(value);
+  private static boolean isReachableFromHost(TenantConfig config) {
+    final String hosts = config.getTenantHosts();
+    if (StringUtils.isBlank(hosts)) {
+      return true;
     }
-
-    cookie.setHttpOnly(true);
-    cookie.setMaxAge(60 * 60 * 24 * 7);
-
-    if (request.isSecure()) {
-      cookie.setSecure(true);
-      cookie.setAttribute("SameSite", "None");
-    }
-
-    response.addCookie(cookie);
-  }
-
-  private void removeCookie(HttpServletRequest request, HttpServletResponse response, String name) {
-    Cookie cookie = getCookie(request, name);
-    if (cookie != null) {
-      cookie.setMaxAge(0);
-      cookie.setValue("");
-      response.addCookie(cookie);
-    }
+    final String host = TenantResolver.CURRENT_HOST.get();
+    return host != null && List.of(hosts.split("\\s*,\\s*")).contains(host);
   }
 }

@@ -5,15 +5,13 @@
 package com.axelor.auth.pac4j;
 
 import com.axelor.app.AvailableAppSettings;
-import jakarta.annotation.Nullable;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import jakarta.inject.Singleton;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.Optional;
 import org.apache.shiro.session.Session;
-import org.apache.shiro.session.SessionException;
-import org.apache.shiro.session.mgt.DefaultSessionKey;
 import org.apache.shiro.session.mgt.SessionContext;
 import org.apache.shiro.session.mgt.SessionKey;
 import org.apache.shiro.session.mgt.eis.SessionDAO;
@@ -92,23 +90,19 @@ public class AxelorSessionManager extends DefaultWebSessionManager {
   }
 
   /**
-   * Gets session from request and response if it exists.
+   * Extracts the tenant identifier carried by the session ID cookie of the given request, without
+   * loading the session from the session store.
    *
-   * <p>Normally, you can use {@link org.apache.shiro.subject.Subject#getSession}.
-   *
-   * <p>This is for cases where security manager is not available.
-   *
-   * @param request
-   * @param response
-   * @return session or null
+   * @param request the HTTP request
+   * @param response the HTTP response
+   * @return the embedded tenant identifier, or empty if absent or not carrying a tenant
    */
-  @Nullable
-  public Session getSession(HttpServletRequest request, HttpServletResponse response) {
-    var sessionId = getSessionId(request, response);
-    try {
-      return getSession(new DefaultSessionKey(sessionId));
-    } catch (SessionException e) {
-      return null;
+  public Optional<String> getSessionTenant(
+      HttpServletRequest request, HttpServletResponse response) {
+    if (!isSessionIdCookieEnabled()) {
+      return Optional.empty();
     }
+    final String sessionId = super.getSessionIdCookie().readValue(request, response);
+    return TenantSessionIdGenerator.extractTenant(sessionId);
   }
 }
