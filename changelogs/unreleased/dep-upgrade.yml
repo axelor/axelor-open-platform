@@ -7,3 +7,4 @@ description: |
   - Upgrade Swagger from 2.2.55 to 2.2.56
   - Upgrade Moxy from 4.0.9 to 4.0.10
   - Upgrade PostgreSQL JDBC Driver from 42.7.14 to 42.7.15
+  - Upgrade Graal JS from 25.0.5.0.3 to 25.0.5.1
