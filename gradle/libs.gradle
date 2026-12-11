@@ -365,7 +365,7 @@ libs.xstream = [
 ]
 
 // jsoup for html parsing & sanitize
-libs.jsoup = "org.jsoup:jsoup:1.23.2"
+libs.jsoup = "org.jsoup:jsoup:1.24.1"
 
 // StringTemplate
 libs.ST4 = "org.antlr:ST4:4.3.4"
