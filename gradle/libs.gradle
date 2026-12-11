@@ -150,7 +150,7 @@ libs.infinispan = [
 ]
 
 // apache tika
-libs.apache_tika_core = "org.apache.tika:tika-core:3.2.3"
+libs.apache_tika_core = "org.apache.tika:tika-core:3.4.0"
 
 // flyway
 libs.flywaydb = [
