@@ -14,8 +14,8 @@ importers:
   .:
     dependencies:
       '@axelor/ui':
-        specifier: 0.7.8
-        version: 0.7.8(@popperjs/core@2.11.8)(@types/node@24.19.2)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(scheduler@0.27.0)
+        specifier: 0.7.9
+        version: 0.7.9(@popperjs/core@2.11.8)(@types/node@24.19.2)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(scheduler@0.27.0)
       '@babel/standalone':
         specifier: ^7.29.9
         version: 7.29.9
@@ -220,8 +220,8 @@ packages:
   '@asamuzakjp/nwsapi@2.3.9':
     resolution: {integrity: sha512-n8GuYSrI9bF7FFZ/SjhwevlHc8xaVlb/7HmHelnc/PZXBD2ZR49NnN9sMMuDdEGPeeRQ5d0hqlSlEpgCX3Wl0Q==}
 
-  '@axelor/ui@0.7.8':
-    resolution: {integrity: sha512-sL/UsLNI9ZWDncRR7nNbTXDqxzOROJ7FPAOzKWy85j8UfZoCl+HTCr1NNS5w6IogbX8vXirR6jWsQdjkxVPDNg==}
+  '@axelor/ui@0.7.9':
+    resolution: {integrity: sha512-zTOZagiab7f7yEd+vnQ/jlwkCMIZvwdalX+St5/0At1k1DfVaCqTkf+1W/4UhnI7PnR0ISQCfoaCgPqQwIyqIg==}
     engines: {node: '>=24.13.0'}
     peerDependencies:
       react: ^19.2.4
@@ -3415,7 +3415,7 @@ snapshots:
 
   '@asamuzakjp/nwsapi@2.3.9': {}
 
-  '@axelor/ui@0.7.8(@popperjs/core@2.11.8)(@types/node@24.19.2)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(scheduler@0.27.0)':
+  '@axelor/ui@0.7.9(@popperjs/core@2.11.8)(@types/node@24.19.2)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(scheduler@0.27.0)':
     dependencies:
       '@emotion/is-prop-valid': 1.4.0
       '@floating-ui/react': 0.27.19(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
