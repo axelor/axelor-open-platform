@@ -5,3 +5,4 @@ description: |
   - Upgrade Gradle from 8.14.8 to 8.14.9
   - Upgrade Jackson from 2.21.8 to 2.21.9
   - Upgrade Swagger from 2.2.55 to 2.2.56
+  - Upgrade Moxy from 4.0.9 to 4.0.10
