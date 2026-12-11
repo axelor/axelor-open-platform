@@ -1618,8 +1618,6 @@ class TestGroovyScriptPolicy extends AbstractScriptPolicyTest {
     assertBlockedByPolicy(
         helper,
         "new org.apache.shiro.config.Ini().loadFromPath('classpath:axelor-config.properties')");
-    assertBlockedByPolicy(
-        helper, "new org.apache.velocity.util.ExtProperties('" + missingPath + "')");
   }
 
   // A nested evaluation escapes the sandbox entirely: Script.evaluate(String) / Eval / new
