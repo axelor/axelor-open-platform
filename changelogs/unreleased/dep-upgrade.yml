@@ -6,3 +6,4 @@ description: |
   - Upgrade Jackson from 2.21.8 to 2.21.9
   - Upgrade Swagger from 2.2.55 to 2.2.56
   - Upgrade Moxy from 4.0.9 to 4.0.10
+  - Upgrade PostgreSQL JDBC Driver from 42.7.14 to 42.7.15
