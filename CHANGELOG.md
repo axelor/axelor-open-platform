@@ -1,3 +1,223 @@
+## 8.2.8 (2026-12-11)
+
+#### Change
+
+* Upgrade dependencies
+
+  <details>
+  
+  - Upgrade Gradle from 8.14.8 to 8.14.9
+  - Upgrade Jackson from 2.21.8 to 2.21.9
+  - Upgrade Swagger from 2.2.55 to 2.2.56
+  - Upgrade Moxy from 4.0.9 to 4.0.10
+  - Upgrade PostgreSQL JDBC Driver from 42.7.14 to 42.7.15
+  - Upgrade Graal JS from 25.0.5.0.3 to 25.0.5.1
+  - Upgrade Tomcat from 10.1.61 to 10.1.63
+  - Upgrade Tika from 3.2.3 to 3.4.0
+  - Upgrade Jsoup from 1.23.2 to 1.24.1
+  - Upgrade Jansi from 4.1.3 to 4.7.1
+  
+  </details>
+
+#### Deprecate
+
+* Deprecate the `application.domain-blocklist-pattern` setting
+
+  <details>
+  
+  The domains a client sends are now checked by default, so this pattern, matched
+  on the text of a domain, is no longer needed. It is still applied when set, and
+  will be removed: stop setting it.
+  
+  </details>
+
+#### Fix
+
+* Close leaked file streams in `FileUtils` and other modules
+
+  <details>
+  
+  `FileUtils.copyFile` and `FileUtils.copyPath` left their input streams open.
+  `FileUtils.write` also left trailing bytes when overwriting a longer file, and
+  failed when appending to a missing file. Both copy methods now close their
+  input streams, and `FileUtils.write` truncates on overwrite and creates the
+  file on append.
+  
+  Stream, temp-file, and resource leaks are also fixed in `MimeTypesUtils`
+  (Tika spooled temp files), `S3Cache`, CSV imports, templates, mail fetching,
+  `ActionWS`, `ViewWatcher`, `I18nServlet`, and web uploads.
+  
+  </details>
+
+* Fix "Access error" on saving a record with a related many-to-one
+
+  <details>
+  
+  Saving a record failed with an access error when one of its many-to-one
+  values had been fetched with more fields, for a dotted column in a
+  one-to-many grid, a `target-name`, a color field, a viewer or an editor, and
+  the user had read-only access to its target. Such a value was sent as a
+  record to update. It is now sent as a reference, unless it was changed
+  through its editor or by an action.
+  
+  </details>
+
+* Fix a permission with an empty condition being ignored next to a conditional permission
+
+  <details>
+  
+  A permission whose condition was empty was not considered unconditional. When the user also had a
+  conditional permission granting the same access on the model, only the records matching that
+  condition could be opened, saved or deleted, as if the permission with the empty condition didn't
+  exist.
+  
+  An empty condition now means no condition, like a missing one.
+  
+  </details>
+
+* Fix Enter not selecting the suggestion matching the typed text in relational fields
+
+  <details>
+  
+  In relational fields with suggestions (Tags, many-to-one...), the suggestion matching the typed
+  text was often shown without being highlighted, so Enter did nothing. For example, after adding a
+  tag with the keyboard, typing a second one and pressing Enter didn't add it. On a many-to-one
+  field with a value, the current value could also stay highlighted instead of the first match, so
+  Enter kept it.
+  
+  While typing, the first suggestion is now highlighted and Enter selects it. Opening the list
+  without typing still highlights the current value of a many-to-one field.
+  
+  </details>
+
+* Fix empty folders in the DMS ZIP download for non-admin users
+
+  <details>
+  
+  When a non-admin user downloaded DMS folders as a ZIP, the files and subfolders were left out unless they were
+  shared with the user or their group, even when the user could read them through a role or a permission.
+  
+  The ZIP now holds every file the user may read, under the same rules as the document list.
+  
+  </details>
+
+* Fix browser back/forward changing the record behind an open popup
+
+  <details>
+  
+  Going back or forward in the browser while a popup was open could load another record behind
+  it, and the popup then wrote into that record (e.g. a one-to-many line added to another record,
+  even a read-only one).
+  
+  Browser back/forward now does nothing while a popup or dialog is open. A URL typed in the
+  address bar is blocked too, in browsers supporting the Navigation API.
+  
+  </details>
+
+* Fix save action hanging in an expandable row
+
+  <details>
+  
+  When an action in the form of an expanded grid row ran `save` (for example an action-group with
+  an `action-record` followed by `save`), the save never finished: the row was not saved and the
+  button stayed disabled. The row is now saved, and for a row of a one-to-many field the parent
+  record is saved too, as with an editable grid row.
+  
+  </details>
+
+* Fix the first character typed in a closed relational field not filtering its suggestions
+
+  <details>
+  
+  When the suggestion list of a relational field (many-to-one, Tags...) was closed, for example
+  right after selecting an item with the keyboard, the first character typed reopened it with
+  unfiltered suggestions: that character was not searched, and only the next one filtered the
+  list.
+  
+  The first character typed now filters the suggestions.
+  
+  </details>
+
+* Fix server error when grouping a grid by a dummy column
+
+  <details>
+  
+  A grid could be grouped by a column the database can't sort (dummy, transient, json, encrypted
+  or collection field), from the column menu or by dragging it to the groups area. As groups are
+  sorted on the server, the search then failed with a "No such field" error.
+  
+  Grouping is now offered only on columns that can be sorted, as sorting is. Grids of one-to-many
+  and many-to-many fields sort on the client, so they can still be grouped by these columns.
+  
+  </details>
+
+* Fix grids and searches ignoring a permission without condition next to a conditional one
+
+  <details>
+  
+  When a user had both a permission without condition and a conditional permission granting the
+  same access on a model, grids, searches, exports and other lists only showed the records matching
+  the condition, while any record could be opened.
+  
+  Permissions are combined with OR, so a permission without condition grants every record: lists now
+  show them all. To restrict access with a condition, remove the permission without condition.
+  
+  </details>
+
+* Fix save rejected after an action fills a required field
+
+  <details>
+  
+  When an action filled a required field and then saved the record (for example an action-group
+  with an `action-record` followed by `save`), the save failed with "X is required" although the
+  value was shown in the form. The record was not saved and the next actions of the group did
+  not run. The same happened with `validate`, in popup editors and in the details panel of grid
+  views. The record is now saved with the value set by the action.
+  
+  </details>
+
+* Speed up reading encrypted field values
+* Speed up writing encrypted field values
+* Fix `ConcurrentModificationException` on concurrent first requests after startup
+* Skip sending MFA email during password-only identity check
+
+  <details>
+  
+  When a user with password authentication also had email configured as their default MFA method,
+  opening the identity verification dialog still triggered an MFA verification email even though
+  only the password was requested.
+  
+  </details>
+
+* Fix the broken separator under the header of a frameless collapsible panel
+
+  <details>
+  
+  On a panel without frame, such as a panel nested in another one, the separator under the header was drawn under each
+  header item. With a collapse toggle or a panel menu, it was split in several segments, with a gap between them and a
+  small vertical offset. The separator is now a single line drawn under the whole header.
+  
+  </details>
+
+#### Security
+
+* Check read permission on the record to copy
+* Guard empty passwords in password matching
+* Harden session management
+
+  <details>
+  
+  In multi-tenant deployments, users must log in again after upgrading. The
+  `LAST-TENANT-ID` cookie has been removed; clients that relied on it must send
+  `X-Tenant-ID`. SSO callbacks require a host-bound tenant or `X-Tenant-ID`.
+  
+  </details>
+
+* Harden the validation of search criteria and domains
+* Check write permission on the records to mass update
+* Harden the encryption of encrypted field values
+* Harden the evaluation of templates and expressions
+
 ## 8.2.7 (2026-11-23)
 
 #### Change

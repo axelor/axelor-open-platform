@@ -1,9 +1,0 @@
----
-title: Fix save rejected after an action fills a required field
-type: fix
-description: |
-  When an action filled a required field and then saved the record (for example an action-group
-  with an `action-record` followed by `save`), the save failed with "X is required" although the
-  value was shown in the form. The record was not saved and the next actions of the group did
-  not run. The same happened with `validate`, in popup editors and in the details panel of grid
-  views. The record is now saved with the value set by the action.

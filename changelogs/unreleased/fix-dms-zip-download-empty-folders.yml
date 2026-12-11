@@ -1,8 +1,0 @@
----
-title: Fix empty folders in the DMS ZIP download for non-admin users
-type: fix
-description: |
-  When a non-admin user downloaded DMS folders as a ZIP, the files and subfolders were left out unless they were
-  shared with the user or their group, even when the user could read them through a role or a permission.
-
-  The ZIP now holds every file the user may read, under the same rules as the document list.

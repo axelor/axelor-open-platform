@@ -1,7 +1,0 @@
----
-title: Harden session management
-type: security
-description: |
-  In multi-tenant deployments, users must log in again after upgrading. The
-  `LAST-TENANT-ID` cookie has been removed; clients that relied on it must send
-  `X-Tenant-ID`. SSO callbacks require a host-bound tenant or `X-Tenant-ID`.

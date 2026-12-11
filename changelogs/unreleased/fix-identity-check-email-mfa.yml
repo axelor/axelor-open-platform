@@ -1,7 +1,0 @@
----
-title: Skip sending MFA email during password-only identity check
-type: fix
-description: |
-  When a user with password authentication also had email configured as their default MFA method,
-  opening the identity verification dialog still triggered an MFA verification email even though
-  only the password was requested.

@@ -1,3 +1,0 @@
----
-title: Fix `ConcurrentModificationException` on concurrent first requests after startup
-type: fix
