@@ -171,7 +171,7 @@ The messaging menu provides quick links to see the messages.
 * _Messaging -> Archived_ - shows all the archived messages
 * _Messaging -> Groups -> All Groups_ - show all the available groups
 
-Besides theses, when user subscribes to a messaging group, a personal menu is
+Besides these, when user subscribes to a messaging group, a personal menu is
 added as _Messaging -> Groups -> Group Name_
 
 == Email integration
@@ -191,7 +191,7 @@ application configuration settings:
 # Specify whether to enable quartz scheduler
 quartz.enable = true
 
-# SMPT configuration
+# SMTP configuration
 # ~~~~~
 # SMTP server configuration
 #mail.smtp.host = smtp.gmail.com

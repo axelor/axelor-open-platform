@@ -152,7 +152,7 @@ Each field type supports some attributes. Here are few of them:
 | max | maximum size of data (depends on field type)
 | index | whether to generate index on this field
 | transient | whether the field is transient
-| initParam | whether the field can be used for a contructor
+| initParam | whether the field can be used for a constructor
 | equalsInclude | whether the field is included in equality test
 | massUpdate | whether to allow mass update on this field
 | formula | sql formula if this is a formula field

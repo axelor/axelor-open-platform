@@ -9,12 +9,12 @@ for use cases like dynamic survey forms, or preparing quick prototype etc.
 
 The custom models can be defined from menu:Administration[Model Management > Custom Models].
 
-The image bellow shows the grid view listing all the defined custom models:
+The image below shows the grid view listing all the defined custom models:
 
 .Custom Models (grid)
 image::custom-models-grid.png[]
 
-The image bellow shows the form view to create/edit custom models:
+The image below shows the form view to create/edit custom models:
 
 .Custom Models (form)
 image::custom-models-form.png[]
@@ -38,12 +38,12 @@ Custom models are defined as `com.axelor.meta.db.MetaJsonModel` records with fol
 
 When we create custom models, `form` view and `grid` views along with a `menu` are automatically created.
 
-The image bellow shows the grid view for a custom model `Question`.
+The image below shows the grid view for a custom model `Question`.
 
 .Grid View
 image::custom-model-grid.png[]
 
-The image bellow shows the form view for a custom model `Question`.
+The image below shows the form view for a custom model `Question`.
 
 .Form View
 image::custom-model-form.png[]

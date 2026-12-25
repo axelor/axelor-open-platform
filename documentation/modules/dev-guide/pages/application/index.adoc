@@ -10,7 +10,7 @@ In this chapter, we'll see about the application & module structures.
 == Application
 
 An application is nothing but a configuration of a set of modules. The modules
-are built-time packages handled with {url-gradle}[Gradle] build system.
+are build-time packages handled with {url-gradle}[Gradle] build system.
 
 Here is a directory structure of a typical axelor application:
 

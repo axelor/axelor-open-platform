@@ -11,7 +11,7 @@ Themes can be configured from `Administration → Theme management → All theme
 
 * *name* - name of the theme
 * *label* - label/description of the theme
-* *content* - the json content (see bellow)
+* *content* - the json content (see below)
 
 On the toolbar, the designer icon will open theme designer popup allow you to update the base theme through multiple
 properties.

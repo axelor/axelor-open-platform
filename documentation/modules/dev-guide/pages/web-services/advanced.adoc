@@ -198,7 +198,7 @@ Criteria has the following attributes:
 |===
 | Attribute | Meaning
 
-| *`operator`* | matching operator (see bellow)
+| *`operator`* | matching operator (see below)
 | `criteria` | list of criteria (for `OR`, `AND` or `NOT` operator only)
 | `fieldName` | name of the field to check
 | `value` | value to match

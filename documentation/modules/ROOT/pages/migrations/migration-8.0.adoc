@@ -112,7 +112,7 @@ ALTER TABLE my_table ALTER COLUMN my_binary TYPE bytea USING safe_lo_get(my_bina
 *Cleanup:* You will have orphaned large objects in `pg_largeobject` that are no longer referenced by anything. PostgreSQL provides
 the `vacuumlo` utility to clean them up.
 
-- *decimal*: `decimal` fields declared in domains without a custom `scale` and `precison`, now default to precision
+- *decimal*: `decimal` fields declared in domains without a custom `scale` and `precision`, now default to precision
 `38` (previously often 19) to better align with SQL standards.
 +
 *Impact:* Critical for schema validation. Requires converting to new precision.
@@ -818,7 +818,7 @@ Some migration examples:
 ----
 // ❌ Old code
 doInJPA({ em -> em.find(Contact, id) }) // unrestricted database access
-com.axelor.inject.Beans.get(SaleOrderService).validate(order) // unrestricted instanciation of all services
+com.axelor.inject.Beans.get(SaleOrderService).validate(order) // unrestricted instantiation of all services
 com.axelor.app.AppSettings.get().get('application.mode') != 'prod' // unrestricted access to all app settings
 
 // ✅ New code

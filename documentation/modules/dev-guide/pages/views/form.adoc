@@ -181,7 +181,7 @@ It include all `panel` attributes except for `itemSpan`, `title` and `showTitle`
 
 === Panel Related
 
-A `panel-related` is used to put o2m/m2m fields. It shows a separate panel bellow
+A `panel-related` is used to put o2m/m2m fields. It shows a separate panel below
 the normal panels with a grid widget having fields defined inside.
 
 It includes all `panel` and `relational` attributes except for `itemSpan`.
@@ -467,15 +467,15 @@ We can define custom viewer for fields using `<viewer>` child element on a field
 The viewer uses template to render the values.
 
 If viewer uses fields not in current form view, they should be listed as a comma
-seperated list of fields with `depends=""` attribute.
+separated list of fields with `depends=""` attribute.
 
 The viewer template can have following helper functions to render values:
 
 * `$get(name)` - get the nested value
-* `$moment(date)` - covert date value to `moment.js` instance
+* `$moment(date)` - convert date value to `moment.js` instance
 * `$number(value)` - convert text value to number
 * `$image(fieldName)` - get image url for the given image field
-* `$fmt(fieldName)` - get formated value of the given field
+* `$fmt(fieldName)` - get formatted value of the given field
 
 == Field tooltip
 
