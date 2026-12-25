@@ -70,7 +70,7 @@ NOTE: This is a generic implementation that supports S3 compatible object storag
 the MinIO Java Client, which implements the standard S3 API. As a result, it should work seamlessly with most object
 storage providers that expose an S3-compatible interface. It is not tied to any specific cloud provider and does not
 rely on proprietary extensions. It focuses on portability and standard S3 functionality such as object upload,
-download, deletion. See xref:custom-store[Custom Store] bellow create your own implementation of the Store interface to
+download, deletion. See xref:custom-store[Custom Store] below to create your own implementation of the Store interface to
 integrate non–S3-compatible storage service.
 
 ==== Credentials provider chain
@@ -130,7 +130,16 @@ Then use `com.axelor.file.temp.TempFiles` to deal with temporary files and direc
 Path tempFile = TempFiles.createTempFile();
 
 // Create a temporary directory
-Path tempFile = TempFiles.createTempDir();
+Path tempDir = TempFiles.createTempDir();
 ----
 
 Files will be created under subdirectory `tmp_files` of `data.upload.temp-dir`.
+
+[IMPORTANT]
+====
+In multi-instance deployments, temporary files are local to the instance that created them. Generated reports, for
+example, are written to this directory and downloaded with a second request. If a load balancer sends that request to
+another instance, the file is not found. Either set `data.upload.temp-dir` to a directory shared by all the instances,
+or enable session affinity (sticky sessions) on the load balancer. Enabling S3 object storage does not change where
+temporary files are stored.
+====

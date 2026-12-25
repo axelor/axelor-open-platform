@@ -1273,7 +1273,7 @@ The following attribute is supported:
 
 == InfoButton
 
-This can be used on a button to dispay data bound to a record value (real or dummy).
+This can be used on a button to display data bound to a record value (real or dummy).
 If the name of the button is the name of a field, it is bound to that field.
 Otherwise, use the `x-field` attribute to specify the bound field.
 

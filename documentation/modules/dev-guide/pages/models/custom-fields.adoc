@@ -74,12 +74,12 @@ visibility in grid view is controlled by `Show in grid` flag which we will see i
 The custom fields are defined dynamically at runtime using graphical interface.
 All defined fields are accessible from menu:Administration[Model Management > Custom Fields].
 
-The image bellow shows the grid view listing all the defined custom fields:
+The image below shows the grid view listing all the defined custom fields:
 
 .Custom Fields (grid)
 image::custom-fields-grid.png[]
 
-The image bellow shows the form view to create/edit custom fields:
+The image below shows the form view to create/edit custom fields:
 
 .Custom Fields (form)
 image::custom-fields-form.png[]
@@ -100,7 +100,7 @@ The custom fields are saved as `com.axelor.meta.db.MetaJsonField` records. Follo
 | the display title
 
 | `type`
-| field type, see bellow for supported types
+| field type, see below for supported types
 
 | `defaultValue`
 | default value for the field
